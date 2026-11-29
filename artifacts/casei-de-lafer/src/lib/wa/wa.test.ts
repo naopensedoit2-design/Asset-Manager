@@ -318,6 +318,16 @@ test("foto e texto seguidos: a segunda resposta vê a primeira e o texto novo fi
   assert.deepEqual(recentInbound(rows, [11], at(30)).map((r) => r.id), []);
 });
 
+test("foto repetida na resposta seguinte vai com aviso de que não é nova", async () => {
+  const { avisoMidiaAnterior } = await import("./history.ts");
+  assert.equal(avisoMidiaAnterior([]), "");
+  const aviso = avisoMidiaAnterior([new Date(Date.UTC(2026, 10, 28, 11, 20))]);
+  assert.match(aviso, /mensagem anterior/);
+  assert.match(aviso, /08:20/); // hora de Brasília
+  assert.match(aviso, /não diga que chegou agora/);
+  assert.match(avisoMidiaAnterior([new Date(0), new Date(60_000)]), /mensagens anteriores/);
+});
+
 // ─── Anúncio de clique para o WhatsApp ───────────────────────
 
 test("clique em anúncio: guarda de onde a pessoa veio; mensagem comum fica sem origem", () => {
