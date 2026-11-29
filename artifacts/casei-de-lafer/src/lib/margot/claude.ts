@@ -49,7 +49,13 @@ function plainSystem(system: string | SystemBlock[]): string | SystemBlock[] {
   return typeof system === "string" ? system : system.map(({ type, text }) => ({ type, text }));
 }
 
-async function callClaude(system: string | SystemBlock[], tools: ToolDef[], messages: unknown[], maxTokens: number) {
+async function callClaude(
+  system: string | SystemBlock[],
+  tools: ToolDef[],
+  messages: unknown[],
+  maxTokens: number,
+  toolChoice?: { type: "none" },
+) {
   const send = (withCache: boolean) =>
     fetch(API_URL(), {
       method: "POST",
@@ -65,6 +71,7 @@ async function callClaude(system: string | SystemBlock[], tools: ToolDef[], mess
         ...(withCache ? { cache_control: { type: "ephemeral" } } : {}),
         system: withCache ? system : plainSystem(system),
         tools,
+        ...(toolChoice && tools.length ? { tool_choice: toolChoice } : {}),
         messages,
       }),
     });
@@ -111,6 +118,54 @@ export interface AgentResult {
   truncated: boolean;
 }
 
+function registrarUso(run: AgentRun, response: ClaudeResponse) {
+  const u = response.usage ?? {};
+  run.usage.push({
+    model: MODEL(),
+    inputTokens: u.input_tokens ?? 0,
+    outputTokens: u.output_tokens ?? 0,
+    cacheWriteTokens: u.cache_creation_input_tokens ?? 0,
+    cacheReadTokens: u.cache_read_input_tokens ?? 0,
+  });
+}
+
+async function pedirResposta(run: AgentRun, messages: { role: string; content: unknown }[]): Promise<string> {
+  try {
+    const response = await callClaude(run.system, run.tools, comPedidoDeResposta(messages), run.maxTokens ?? 800, { type: "none" });
+    registrarUso(run, response);
+    return response.content
+      .filter((b) => b.type === "text")
+      .map((b) => (b as { text: string }).text)
+      .join("\n")
+      .trim();
+  } catch (e) {
+    console.error("[margot] pedido de resposta falhou", e);
+    return "";
+  }
+}
+
+/**
+ * Pedido de última chance quando o modelo termina sem escrever nada (caso de 29/11/2026: a Margot registrou o
+ * pedido e parou calada, e a cliente recebeu só o "Automático"). Vai junto da última fala da pessoa (ou dos
+ * resultados das ferramentas), para a conversa continuar alternando usuário e assistente.
+ */
+const PEDIDO_DE_RESPOSTA =
+  "[Aviso do sistema: você terminou sem escrever a mensagem para a pessoa. Escreva agora só a mensagem para ela, em português, no seu tom de sempre, com base no que já foi feito nesta conversa. Se registrou ou atualizou um pedido, resuma o que ficou combinado e diga o próximo passo; se ainda falta um dado, peça-o. Não use ferramentas.]";
+
+export function comPedidoDeResposta(messages: { role: string; content: unknown }[]): { role: string; content: unknown }[] {
+  const copia = [...messages];
+  const ultima = copia[copia.length - 1];
+  if (ultima && ultima.role === "user") {
+    const conteudo = Array.isArray(ultima.content)
+      ? [...ultima.content, { type: "text", text: PEDIDO_DE_RESPOSTA }]
+      : `${String(ultima.content ?? "")}\n\n${PEDIDO_DE_RESPOSTA}`;
+    copia[copia.length - 1] = { role: "user", content: conteudo };
+  } else {
+    copia.push({ role: "user", content: PEDIDO_DE_RESPOSTA });
+  }
+  return copia;
+}
+
 export async function runAgent(run: AgentRun): Promise<AgentResult> {
   // Data e hora do servidor na última fala da pessoa: o modelo não tem relógio e, sem isso,
   // pode se apoiar em datas de mensagens antigas da conversa (ex.: o resumo de dias atrás).
@@ -121,14 +176,7 @@ export async function runAgent(run: AgentRun): Promise<AgentResult> {
   let spoken = "";
   for (let round = 0; round < maxRounds; round++) {
     const response = await callClaude(run.system, run.tools, messages, run.maxTokens ?? 800);
-    const u = response.usage ?? {};
-    run.usage.push({
-      model: MODEL(),
-      inputTokens: u.input_tokens ?? 0,
-      outputTokens: u.output_tokens ?? 0,
-      cacheWriteTokens: u.cache_creation_input_tokens ?? 0,
-      cacheReadTokens: u.cache_read_input_tokens ?? 0,
-    });
+    registrarUso(run, response);
     const toolUses = response.content.filter((b) => b.type === "tool_use") as { id: string; name: string; input: unknown }[];
     const text = response.content
       .filter((b) => b.type === "text")
@@ -136,7 +184,12 @@ export async function runAgent(run: AgentRun): Promise<AgentResult> {
       .join("\n")
       .trim();
     if (response.stop_reason !== "tool_use" || toolUses.length === 0) {
-      return { text: text || spoken, exhausted: false, truncated: response.stop_reason === "max_tokens" };
+      const truncated = response.stop_reason === "max_tokens";
+      if (text || spoken) return { text: text || spoken, exhausted: false, truncated };
+      // Nada escrito em rodada nenhuma: uma última chamada, sem ferramentas, pedindo só a mensagem para a pessoa.
+      // Se ela também falhar, volta vazio e quem chamou usa o retorno automático (a pessoa nunca fica sem nada).
+      const ultima = await pedirResposta(run, messages);
+      return { text: ultima, exhausted: false, truncated };
     }
     if (text) spoken = text;
     messages.push({ role: "assistant", content: response.content });

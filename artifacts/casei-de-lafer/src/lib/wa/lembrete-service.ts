@@ -6,6 +6,7 @@ import * as gestor from "@/lib/gestor/service";
 import { waCanSend } from "./config";
 import { falaDoServico, precisaLembrete, textoLembrete } from "./lembrete";
 import { processContact } from "./process";
+import { respondidaDeVerdade } from "./espera";
 import { precisaResgate } from "./resgate";
 import { sendText } from "./send";
 import { contactLabel, isPaused } from "./store";
@@ -83,7 +84,10 @@ export async function rescueUnanswered(now = new Date()): Promise<{ resgatadas: 
   for (const c of contacts) {
     const lastIn = await prisma.waMessage.findFirst({ where: { contactId: c.id, direction: "in" }, orderBy: { id: "desc" } });
     if (!lastIn) continue;
-    const outAfter = await prisma.waMessage.count({ where: { contactId: c.id, direction: "out", id: { gt: lastIn.id } } });
+    const saidasDepois = await prisma.waMessage.findMany({
+      where: { contactId: c.id, direction: "out", id: { gt: lastIn.id } },
+      select: { direction: true, author: true, kind: true },
+    });
     const key = `resgate:${lastIn.id}`;
     const done = await prisma.setting.findUnique({ where: { key } });
     const ok = precisaResgate(
@@ -94,7 +98,7 @@ export async function rescueUnanswered(now = new Date()): Promise<{ resgatadas: 
         blocked: Boolean(c.blockedAt),
         margotOn: settings.margotWhatsapp,
         lastIn: { createdAt: lastIn.createdAt, handled: Boolean(lastIn.handledAt) },
-        respondida: outAfter > 0,
+        respondida: respondidaDeVerdade(saidasDepois),
         jaResgatada: Boolean(done),
       },
       now,
