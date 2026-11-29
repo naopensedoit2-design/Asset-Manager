@@ -65,6 +65,7 @@ import { speechReady, voiceReady } from "./voice";
 import { LEMBRETE_BOTAO, prometeBotao, SEM_BOTAO } from "./promessa";
 import { SILENT_TYPES } from "./resumo";
 import { esperaResposta, estadoIA, parseFalhaIA, soAcolhimento } from "./espera";
+import { contatoPorNome } from "./nome";
 import { describeRoutine, parseReject, parseRoutine, ROUTINE_KEY, ROUTINE_REJECT_KEY } from "@/lib/admin/routine";
 
 const PERIOD = { type: "string", description: "AAAA-MM-DD" };
@@ -548,10 +549,21 @@ async function findClientContact(input: any): Promise<WaContact | null> {
     if (c) return c;
   }
   if (input?.nome) {
-    return prisma.waContact.findFirst({
-      where: { name: { contains: String(input.nome), mode: "insensitive" }, isOwner: false },
-      orderBy: { lastMessageAt: "desc" },
+    // Sem acento e sem maiúscula (o perfil do WhatsApp diz "Debora", quem dita diz "Débora"); vale também o nome do cliente.
+    const candidatos = await prisma.waContact.findMany({
+      where: { isOwner: false },
+      orderBy: { lastMessageAt: { sort: "desc", nulls: "last" } },
+      take: 300,
     });
+    const clientes = await prisma.client.findMany({
+      where: { id: { in: candidatos.map((c) => c.clientId).filter((id): id is number => id != null) } },
+      select: { id: true, name: true },
+    });
+    const nomeDoCliente = new Map(clientes.map((c) => [c.id, c.name]));
+    return contatoPorNome(
+      candidatos.map((c) => ({ ...c, clientName: c.clientId != null ? nomeDoCliente.get(c.clientId) ?? null : null })),
+      String(input.nome),
+    );
   }
   return null;
 }
