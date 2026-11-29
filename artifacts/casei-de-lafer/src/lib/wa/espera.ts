@@ -28,6 +28,15 @@ export function esperaResposta(last: UltimaMensagem | null | undefined): boolean
 }
 
 /**
+ * Alguma mensagem que saiu depois da última da pessoa respondeu de verdade? O acolhimento automático ("nossa equipe
+ * responde em breve") não conta: a pessoa continua esperando. Usado pelo resgate de mensagem sem resposta; antes,
+ * qualquer saída contava e a cliente que recebeu só o "Automático" ficava sem retorno (caso de 29/11/2026).
+ */
+export function respondidaDeVerdade(saidasDepois: UltimaMensagem[]): boolean {
+  return saidasDepois.some((m) => m.direction === "out" && !soAcolhimento(m));
+}
+
+/**
  * Situação da IA para o modo secretária, em palavras do dono. `falha` é a última vez que a Margot ficou sem IA
  * (Setting margotSemIA). Quem lê isto é a própria secretária, que roda na IA: se ela está respondendo, a IA voltou.
  * Serve para ela não contar uma falha antiga como se fosse de agora (nem oferecer corrigir o que já foi corrigido).

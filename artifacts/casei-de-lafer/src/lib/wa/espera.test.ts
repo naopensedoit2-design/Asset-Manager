@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { esperaResposta, estadoIA, parseFalhaIA, soAcolhimento } from "./espera.ts";
+import { esperaResposta, estadoIA, parseFalhaIA, respondidaDeVerdade, soAcolhimento } from "./espera.ts";
 
 const msg = (direction: string, author: string, kind = "") => ({ direction, author, kind });
 
@@ -51,4 +51,17 @@ test("parseFalhaIA aceita o formato gravado e recusa o resto", () => {
   assert.equal(parseFalhaIA(null), null);
   assert.equal(parseFalhaIA("{quebrado"), null);
   assert.equal(parseFalhaIA(JSON.stringify({ at: "1", motivo: "m" })), null);
+});
+
+test("resgate: o acolhimento automático sozinho não conta como resposta (caso da Débora, 29/11)", () => {
+  assert.equal(respondidaDeVerdade([]), false);
+  assert.equal(respondidaDeVerdade([msg("out", "sistema", "resposta_automatica")]), false);
+  assert.equal(respondidaDeVerdade([msg("out", "sistema", "reserva")]), false);
+});
+
+test("resgate: resposta da Margot, da equipe ou outro aviso do sistema conta como resposta", () => {
+  assert.equal(respondidaDeVerdade([msg("out", "margot")]), true);
+  assert.equal(respondidaDeVerdade([msg("out", "leonardo")]), true);
+  assert.equal(respondidaDeVerdade([msg("out", "sistema", "sem_suporte")]), true);
+  assert.equal(respondidaDeVerdade([msg("out", "sistema", "resposta_automatica"), msg("out", "margot")]), true);
 });
