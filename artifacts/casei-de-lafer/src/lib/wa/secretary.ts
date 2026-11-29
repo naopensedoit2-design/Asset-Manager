@@ -55,7 +55,7 @@ import { setIgnored } from "./admin";
 import { buttonsMessage, send } from "./client";
 import { killFailedReply, parseKillCommand, planKillCommand } from "./commands";
 import { isAffirmative, isNegative, isTrivial, ownerReplyText, toWhatsApp, truncate } from "./format";
-import { buildHistory, recentInbound, replyOrder } from "./history";
+import { avisoMidiaAnterior, buildHistory, recentInbound, replyOrder } from "./history";
 import { attachMedia, mediaBlocks, visibleMedia } from "./media";
 import { flushOwnerQueue } from "./notify";
 import { formatPhone, phoneVariants, waMeLink } from "./phone";
@@ -1471,8 +1471,11 @@ export async function respondToOwner(owner: WaContact, pending: WaMessage[]): Pr
   const messages: { role: string; content: unknown }[] = turns.map((t) => ({ role: t.role, content: t.content }));
   // Foto de nota fiscal ou comprovante: a Margot vê e pode propor o lançamento.
   // Comprovante mandado minutos antes ("os 550 foram pelo marido" logo depois da foto): ela vê a foto de novo.
-  const media = visibleMedia(rest).length ? rest : [...recentInbound(rows, answering, new Date()), ...rest];
-  attachMedia(messages, await mediaBlocks(media));
+  // Foto que volta de uma mensagem anterior vai com aviso, para ela não dizer que "chegou agora".
+  const novas = visibleMedia(rest).length > 0;
+  const media = novas ? rest : [...recentInbound(rows, answering, new Date()), ...rest];
+  const repetidas = novas ? [] : visibleMedia(media).slice(-3).map((m) => m.createdAt);
+  attachMedia(messages, await mediaBlocks(media), avisoMidiaAnterior(repetidas));
   try {
     const result = await runAgent({
       system: systemBlocks(FIXED, comRecados),

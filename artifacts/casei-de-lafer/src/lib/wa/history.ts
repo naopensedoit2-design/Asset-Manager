@@ -120,3 +120,16 @@ export function recentInbound<T extends { id: number; direction: string; created
   const ids = new Set(answering);
   return rows.filter((r) => r.direction === "in" && !ids.has(r.id) && now.getTime() - r.createdAt.getTime() <= windowMs);
 }
+
+/**
+ * Aviso que acompanha fotos/PDFs de mensagens anteriores mostrados de novo à Margot.
+ * Sem ele, a foto reaparece colada na pergunta nova e ela diz "o comprovante que chegou agora",
+ * como se o dono tivesse mandado outro. Vazio quando não há mídia repetida.
+ */
+export function avisoMidiaAnterior(enviadas: Date[]): string {
+  if (!enviadas.length) return "";
+  const hora = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" });
+  const horas = [...new Set(enviadas.map((d) => hora.format(d)))].join(", ");
+  const qual = enviadas.length === 1 ? "A imagem/PDF abaixo é de uma mensagem anterior" : "As imagens/PDFs abaixo são de mensagens anteriores";
+  return `[${qual} (enviada às ${horas}), já respondida acima. Não é um arquivo novo: não diga que chegou agora nem trate como outro comprovante. Use só se a mensagem atual falar dela.]`;
+}

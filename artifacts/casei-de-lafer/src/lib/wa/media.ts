@@ -35,9 +35,10 @@ export async function mediaBlocks(messages: WaMessage[]): Promise<unknown[]> {
 }
 
 /** Junta texto e mídias na última mensagem (que precisa ser da pessoa). */
-export function attachMedia(messages: { role: string; content: unknown }[], blocks: unknown[]) {
+export function attachMedia(messages: { role: string; content: unknown }[], blocks: unknown[], aviso = "") {
   if (!blocks.length || !messages.length) return;
   const last = messages[messages.length - 1];
   if (last.role !== "user") return;
-  last.content = [{ type: "text", text: String(last.content) }, ...blocks];
+  const nota = aviso ? [{ type: "text", text: aviso }] : [];
+  last.content = [{ type: "text", text: String(last.content) }, ...nota, ...blocks];
 }
