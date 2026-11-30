@@ -61,7 +61,10 @@ test("a pergunta de origem vem nos dois canais, uma vez, e preenche os campos do
 
 test("WhatsApp: apresentação, comprovante e áudio; o site não tem passo de comprovante", () => {
   const wa = buildSystemPrompt(ctx("whatsapp")).fixed;
-  assert.ok(wa.includes("a nossa equipe pode assumir a conversa quando a pessoa quiser"));
+  assert.ok(wa.includes("Eu sou a Margot, da Eu Casei de Lafer, e vou cuidar do seu atendimento"));
+  assert.ok(wa.includes("https://www.eucaseidelafer.com"), "primeiro contato manda o site oficial");
+  assert.ok(!wa.includes("vercel.app"));
+  assert.ok(wa.includes("não minta"), "pergunta direta sobre IA tem resposta honesta");
   assert.ok(wa.includes("não conclua nada sozinha"));
   assert.ok(wa.includes('"Entendi: ... Confirma?"'));
   const site = buildSystemPrompt(ctx("site")).fixed;
@@ -268,4 +271,12 @@ test("parceiros cadastrados entram no prompt do atendimento só quando preenchid
   const fixed = buildSystemPrompt(ctx("whatsapp", { settings: { ...DEFAULT_SETTINGS, parceiros } })).fixed;
   assert.match(fixed, /# Parceiros que indicamos/);
   assert.ok(fixed.includes(parceiros));
+});
+
+test("a Margot não se apresenta como assistente virtual", () => {
+  for (const ch of CHANNELS) {
+    const { fixed } = buildSystemPrompt(ctx(ch));
+    assert.ok(!/Você é a Margot, assistente virtual/.test(fixed), ch);
+    assert.ok(!/você é a assistente virtual/.test(fixed), ch);
+  }
 });

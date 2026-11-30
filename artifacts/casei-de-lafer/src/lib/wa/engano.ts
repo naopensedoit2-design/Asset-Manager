@@ -5,6 +5,6 @@
 // Se a pessoa voltar falando de casamento, noiva, ensaio, carro ou valor, a conversa volta sozinha (triage.ts).
 
 export const ENGANO_TEXTO =
-  "Olá! Acredito que esta mensagem tenha chegado ao número errado. Eu sou a Margot, assistente virtual da Eu Casei de Lafer: " +
+  "Olá! Acredito que esta mensagem tenha chegado ao número errado. Eu sou a Margot, do atendimento da Eu Casei de Lafer: " +
   "levamos a noiva até a cerimônia em um carro clássico conversível, na Serra Gaúcha. " +
   "Se o seu assunto for casamento ou ensaio, é só nos contar por aqui que avisamos a nossa equipe. Agradecemos a compreensão!";

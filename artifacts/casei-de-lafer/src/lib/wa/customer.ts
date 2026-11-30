@@ -153,7 +153,7 @@ async function conversationContext(s: State, firstContact: boolean): Promise<str
   const lines = [
     `Nome no perfil do WhatsApp: ${s.contact.name || "(sem nome)"} (pode ser apelido; confirme o nome do casal antes de registrar).`,
     firstContact
-      ? "Primeiro contato: sim. Apresente-se em uma frase."
+      ? "Primeiro contato: sim. Siga o passo 1: saudação, apresentação, site e a primeira pergunta."
       : "Primeiro contato: não. Vocês já conversaram; não se apresente de novo.",
   ];
   if (s.orderId) lines.push(await describeOrder(s.orderId));
