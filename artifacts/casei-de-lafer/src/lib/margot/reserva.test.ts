@@ -1,6 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { AVISO_SEM_IA_MS, deveAvisarSemIA, motivoFalhaIA, RESERVA_TEXTO_FIXO, respostaReservaSegura } from "./reserva.ts";
+import {
+  AVISO_SEM_IA_MS,
+  deveAvisarSemIA,
+  escolherModeloReserva,
+  limparRespostaReserva,
+  modeloSumiu,
+  motivoFalhaIA,
+  RESERVA_TEXTO_FIXO,
+  respostaReservaSegura,
+  voltaDoLimite,
+} from "./reserva.ts";
 
 test("resposta da reserva: acolhimento passa", () => {
   assert.ok(respostaReservaSegura("Olá! Que alegria receber sua mensagem sobre o casamento. Nossa equipe já foi avisada e te responde por aqui em breve."));
@@ -32,4 +42,32 @@ test("aviso ao dono: na primeira vez, quando o motivo muda e depois do intervalo
   assert.equal(deveAvisarSemIA({ at: agora - 60_000, motivo: "x" }, agora, "x"), false);
   assert.ok(deveAvisarSemIA({ at: agora - 60_000, motivo: "x" }, agora, "y"));
   assert.ok(deveAvisarSemIA({ at: agora - AVISO_SEM_IA_MS, motivo: "x" }, agora, "x"));
+});
+
+test("limite de gasto do Console: motivo certo e hora de Brasília em que volta", () => {
+  const erro =
+    'Claude API 400: {"type":"error","error":{"type":"invalid_request_error","message":"You have reached your specified API usage limits. You will regain access on 2026-12-01 at 00:00 UTC."}}';
+  assert.equal(voltaDoLimite(erro), "30/11 às 21h");
+  const m = motivoFalhaIA(erro);
+  assert.match(m, /limite de gasto .* Console do Claude/);
+  assert.match(m, /Settings → Limits/);
+  assert.match(m, /volta sozinha em 30\/11 às 21h/);
+  assert.match(motivoFalhaIA("Claude API 400: You have reached your specified API usage limits."), /Console do Claude/);
+  assert.equal(voltaDoLimite("sem data"), null);
+});
+
+test("reserva: modelo aposentado é detectado e outro é escolhido da lista do provedor", () => {
+  assert.ok(modeloSumiu(404, '{"error":{"code":"model_not_found"}}'));
+  assert.ok(modeloSumiu(400, '{"error":{"code":"model_decommissioned"}}'));
+  assert.equal(modeloSumiu(401, '{"error":"invalid api key"}'), false);
+  const ids = ["whisper-large-v3", "playai-tts", "meta-llama/llama-guard-4-12b", "groq/compound", "qwen/qwen3-32b", "openai/gpt-oss-120b", "llama-3.1-8b-instant"];
+  assert.equal(escolherModeloReserva(ids, "llama-3.3-70b-versatile"), "openai/gpt-oss-120b");
+  assert.equal(escolherModeloReserva(ids, "openai/gpt-oss-120b"), "qwen/qwen3-32b");
+  assert.equal(escolherModeloReserva(["whisper-large-v3", "playai-tts"], "x"), null);
+  assert.equal(escolherModeloReserva(["modelo-novo"], "x"), "modelo-novo");
+});
+
+test("reserva: raciocínio <think> não vai para a pessoa", () => {
+  assert.equal(limparRespostaReserva("<think>pensando…</think>\nOlá! Nossa equipe te responde em breve."), "Olá! Nossa equipe te responde em breve.");
+  assert.equal(limparRespostaReserva("<think>sem fim"), "");
 });
