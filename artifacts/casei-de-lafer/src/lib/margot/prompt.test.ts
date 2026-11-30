@@ -280,3 +280,9 @@ test("a Margot não se apresenta como assistente virtual", () => {
     assert.ok(!/você é a assistente virtual/.test(fixed), ch);
   }
 });
+
+test("mensagens prontas do anúncio e do formulário do site", () => {
+  const wa = buildSystemPrompt(ctx("whatsapp")).fixed;
+  assert.ok(wa.includes('"Quero um orçamento" sozinha é a mensagem do botão do anúncio'));
+  assert.ok(wa.includes('"Olá! Quero ver se o MP Lafer está livre no meu casamento."'));
+});
