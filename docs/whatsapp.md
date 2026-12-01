@@ -17,6 +17,7 @@ Nada disso exige VPS nem computador ligado: roda no próprio site, na Vercel.
 
 **Para você (Leonardo)**
 - Recebe no seu WhatsApp pessoal um aviso a cada novidade: pedido novo (do WhatsApp ou do chat do site), cliente querendo fechar, comprovante (com a imagem e os botões **✅ Confirmar** / **Cancelar**), cliente pedindo para falar com você.
+- **Valor por distância** (cidade fora da região de valor-base ou trajeto longo da noiva): o aviso "precisa de você" só chega com a ficha completa (data, serviço, local exato da cerimônia, onde a noiva se arruma, horário e nome do casal), já no aviso. Enquanto falta algo, a Margot continua pedindo, com o que pede em *negrito* (regra em `src/lib/wa/ficha.ts`). Outros motivos (desconto, reclamação, parceria) avisam na hora.
 - Tocou em **Confirmar** no comprovante: o sinal é marcado como recebido, a data fica confirmada e bloqueada no site, vai para a Google Agenda e o cliente recebe a confirmação. Tudo com um toque.
 - Converse com a Margot como secretária, por texto ou áudio:
   - "me manda o resumo do dia"

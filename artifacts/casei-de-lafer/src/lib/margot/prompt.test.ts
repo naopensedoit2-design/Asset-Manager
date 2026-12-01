@@ -286,3 +286,18 @@ test("mensagens prontas do anúncio e do formulário do site", () => {
   assert.ok(wa.includes('"Quero um orçamento" sozinha é a mensagem do botão do anúncio'));
   assert.ok(wa.includes('"Olá! Quero ver se o MP Lafer está livre no meu casamento."'));
 });
+
+test("valor por distância: só avisa a equipe com a ficha completa; no WhatsApp, pede em negrito", () => {
+  for (const channel of CHANNELS) {
+    const { fixed } = buildSystemPrompt(ctx(channel));
+    assert.ok(fixed.includes("a nossa equipe precisa da ficha completa"), `${channel}: falta a ficha`);
+    for (const dado of ["local exato da cerimônia", "onde a noiva vai se arrumar", "horário e nome do casal"]) {
+      assert.ok(fixed.includes(dado), `${channel}: falta "${dado}"`);
+    }
+    assert.ok(fixed.includes("sem dizer que a equipe já foi avisada"));
+  }
+  const wa = buildSystemPrompt(ctx("whatsapp")).fixed;
+  assert.ok(wa.includes('tipo "valor_distancia"'));
+  assert.ok(wa.includes("destaque em *negrito* o que você está pedindo"));
+  assert.ok(!buildSystemPrompt(ctx("site")).fixed.includes("valor_distancia"));
+});
