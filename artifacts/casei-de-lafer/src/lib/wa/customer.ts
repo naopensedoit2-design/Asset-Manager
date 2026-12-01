@@ -30,6 +30,7 @@ import { toWhatsApp, truncate } from "./format";
 import { buildHistory } from "./history";
 import { AVISO_PREFIX, deveAvisar, lerUltimoAviso } from "./aviso";
 import { ENGANO_TEXTO } from "./engano";
+import { CAMPOS_FICHA, falaDeDistancia, faltandoNaFicha, instrucaoFaltando, linhasFicha, type Ficha } from "./ficha";
 import { notifyOwner } from "./notify";
 import { descreverRecados } from "./recados";
 import { recadosDaCliente } from "./recados-service";
@@ -90,10 +91,24 @@ const WA_TOOLS: ToolDef[] = [
   {
     name: "encaminhar_para_equipe",
     description:
-      "Avisa a equipe, no celular, de algo que você não pode resolver (desconto, local fora da Serra, mudança depois da reserva, reclamação, pedido para falar com uma pessoa, parceria).",
+      "Avisa a equipe, no celular, de algo que você não pode resolver (desconto, local fora da Serra, mudança depois da reserva, reclamação, pedido para falar com uma pessoa, parceria). Valor por distância (tipo \"valor_distancia\"): só avisa com a ficha completa (data, serviço, local exato da cerimônia, onde a noiva se arruma, horário e nome do casal); se faltar algo, a ferramenta devolve o que falta e não avisa ninguém.",
     input_schema: {
       type: "object",
-      properties: { motivo: { type: "string", description: "O que a pessoa quer, em uma ou duas frases" } },
+      properties: {
+        motivo: { type: "string", description: "O que a pessoa quer, em uma ou duas frases" },
+        tipo: {
+          type: "string",
+          enum: ["valor_distancia", "outro"],
+          description: "valor_distancia quando a equipe precisa calcular o valor pelo local (cidade fora da região de valor-base, trajeto longo da noiva, fora da Serra); outro para o resto",
+        },
+        data: { type: "string", description: "Valor por distância: data do evento (dd/mm/aaaa)" },
+        servico: { type: "string", description: "Valor por distância: serviço desejado" },
+        cidade: { type: "string", description: "Valor por distância: cidade da cerimônia" },
+        local_cerimonia: { type: "string", description: "Valor por distância: nome do lugar ou endereço da cerimônia (não só a cidade)" },
+        onde_se_arruma: { type: "string", description: "Valor por distância: onde a noiva se arruma (salão, casa ou hotel, com o nome ou o bairro)" },
+        horario: { type: "string", description: "Valor por distância: horário da cerimônia" },
+        nome_casal: { type: "string", description: "Valor por distância: nome do casal" },
+      },
       required: ["motivo"],
     },
   },
@@ -347,7 +362,16 @@ async function runTool(name: string, input: any, s: State): Promise<unknown> {
     }
 
     if (name === "encaminhar_para_equipe") {
-      const motivo = String(input?.motivo ?? "").slice(0, 500);
+      let motivo = String(input?.motivo ?? "").slice(0, 500);
+      // Valor por distância: o dono só é chamado com a ficha completa (pendência de 30/11/2026, ficha.ts).
+      if (input?.tipo === "valor_distancia" || (input?.tipo !== "outro" && falaDeDistancia(motivo))) {
+        const ficha: Ficha = {};
+        for (const { campo } of CAMPOS_FICHA) ficha[campo] = typeof input?.[campo] === "string" ? input[campo] : "";
+        ficha.cidade = typeof input?.cidade === "string" ? input.cidade : "";
+        const faltam = faltandoNaFicha(ficha);
+        if (faltam.length) return { ok: false, aviso_enviado: false, instrucao: instrucaoFaltando(faltam) };
+        motivo = `${motivo}\n${linhasFicha(ficha)}`.slice(0, 1200);
+      }
       await appendOrderNote(s.orderId, `[Margot pediu sua ajuda] ${motivo}`);
       // Assunto novo avisa sempre; o mesmo assunto repetido em 10 minutos, não.
       const chave = `${AVISO_PREFIX}${s.contact.id}`;
