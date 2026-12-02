@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { buildSystemPrompt, isSaidaDosNoivos, type PromptContext } from "./prompt.ts";
 import { DEFAULT_SETTINGS, formatBRL } from "../gestor/rules.ts";
+import { VOZ_CLIENTE } from "./voz.ts";
 
 // Regras do prompt que o briefing exige e que um texto novo não pode apagar sem querer.
 // (Texto no prompt não impede uma ação; quem impede é o código. Aqui só se garante que a regra está escrita.)
@@ -261,7 +262,13 @@ test("a Margot não fica só no 'não sei' e não usa palavra proibida da marca"
   for (const channel of CHANNELS) {
     const { fixed } = buildSystemPrompt(ctx(channel));
     assert.match(fixed, /Nunca deixe a pessoa só com "não sei"/);
-    assert.doesNotMatch(fixed, /inesquec/i);
+    // As palavras proibidas só aparecem na própria lista de proibidas da voz; em nenhum outro lugar do texto.
+    const semALista = fixed
+      .split("\n")
+      .filter((l) => !l.includes("Palavras que a marca não usa"))
+      .join("\n");
+    assert.doesNotMatch(semALista, /inesquec|sonh(o|ou|ar)|conto de fadas/i, channel);
+    assert.ok(fixed.includes("Palavras que a marca não usa: sonho, inesquecível"), channel);
   }
 });
 
@@ -306,4 +313,45 @@ test("engano vem antes da apresentação do primeiro contato", () => {
   const wa = buildSystemPrompt(ctx("whatsapp")).fixed;
   assert.ok(wa.includes("a regra de engano vem primeiro"));
   assert.ok(wa.indexOf("chame só marcar_engano") < wa.indexOf("1. No primeiro contato"));
+});
+
+// Atendimento de 02/12/2026: valor exato em vez de "a partir de", voz única com clientes e retorno da equipe só com aviso.
+
+test("orçamento: a meta é o valor exato; \"a partir de\" só se a pessoa insistir, uma vez", () => {
+  for (const channel of CHANNELS) {
+    const { fixed } = buildSystemPrompt(ctx(channel));
+    assert.ok(fixed.includes("# Orçamento e preço"), channel);
+    assert.ok(fixed.includes("O objetivo é enviar uma proposta com o valor exato"), channel);
+    assert.ok(fixed.includes("não o use como resposta ao preço e não o repita"), channel);
+    assert.ok(fixed.includes("Só se ela insistir numa ideia de valor, diga a faixa uma vez"), channel);
+    assert.ok(!fixed.includes('diga o "a partir de" e que a nossa equipe confirma o valor final'), `${channel}: voltou o "a partir de" como resposta`);
+    assert.ok(!fixed.includes("Preço e distância"), `${channel}: sobrou o nome antigo da seção`);
+  }
+  assert.ok(buildSystemPrompt(ctx("whatsapp")).fixed.includes("confere o trajeto e envia a proposta com o valor exato por aqui mesmo"));
+  assert.ok(buildSystemPrompt(ctx("site")).fixed.includes("confere o trajeto e envia a proposta com o valor exato pelo WhatsApp"));
+});
+
+test("retorno da equipe só com aviso: a promessa sem encaminhar_para_equipe é proibida e conferida", () => {
+  for (const channel of CHANNELS) {
+    const { fixed } = buildSystemPrompt(ctx(channel));
+    assert.ok(fixed.includes("Retorno da equipe só com aviso"), channel);
+    assert.ok(fixed.includes("O sistema confere cada resposta"), channel);
+  }
+});
+
+test("a voz com clientes é a mesma régua dos rascunhos da secretária (voz.ts) e não fala em sonho", () => {
+  for (const channel of CHANNELS) {
+    const { fixed } = buildSystemPrompt(ctx(channel));
+    assert.ok(fixed.includes(VOZ_CLIENTE), `${channel}: falta a voz com clientes inteira`);
+    assert.ok(!/um casamento é um sonho|sonho acontecer|noiva sonhou/i.test(fixed), `${channel}: voltou o "sonho"`);
+    assert.ok(!fixed.includes("no máximo um emoji em toda a conversa"), `${channel}: sobrou a regra antiga de emoji`);
+  }
+});
+
+test("WhatsApp: a primeira mensagem mostra o valor do serviço e o site; depois, o site volta só na espera", () => {
+  const wa = buildSystemPrompt(ctx("whatsapp")).fixed;
+  assert.ok(wa.includes("mostre o que torna o serviço especial"));
+  assert.ok(wa.includes("Exemplo de primeira mensagem"));
+  assert.ok(wa.includes("como temos um único carro, atendemos um casamento por dia"));
+  assert.ok(wa.includes("volte a sugerir o site só quando a pessoa ficar esperando a proposta da nossa equipe"));
 });
