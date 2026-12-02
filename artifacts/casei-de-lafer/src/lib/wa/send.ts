@@ -1,6 +1,6 @@
 // Envia mensagens e guarda o que foi enviado (ou o erro) na conversa.
 
-import { audioMessage, explainError, send, textMessage, uploadMedia, WaApiError, type OutMessage } from "./client";
+import { audioMessage, documentMessage, explainError, imageMessage, send, textMessage, uploadMedia, WaApiError, type OutMessage } from "./client";
 import { splitText } from "./format";
 import { saveOutbound, type OutboundRecord, type WaContact, type WaMessage } from "./store";
 import { synthesize, speakable } from "./voice";
@@ -46,6 +46,28 @@ export async function sendText(
     if (!last.ok) break;
   }
   return last!;
+}
+
+/**
+ * Arquivo já conferido (anexo.ts): sobe para a Meta e manda como documento (PDF) ou imagem, com a legenda no
+ * mesmo balão. Se a subida falhar, lança o erro e nada fica gravado na conversa.
+ */
+export async function sendFile(
+  contact: Pick<WaContact, "id" | "waId">,
+  file: { data: Buffer; mime: string; fileName: string; kind: "document" | "image" },
+  caption: string,
+  author: OutboundRecord["author"],
+): Promise<SendResult> {
+  const mediaId = await uploadMedia(file.data, file.mime, file.fileName);
+  const message = file.kind === "image" ? imageMessage(mediaId, caption) : documentMessage(mediaId, file.fileName, caption);
+  return sendAndStore(contact, message, {
+    author,
+    type: file.kind,
+    text: caption,
+    mediaId,
+    mediaMime: file.mime,
+    fileName: file.fileName,
+  });
 }
 
 /** Lê um texto em voz alta e manda como nota de voz. */

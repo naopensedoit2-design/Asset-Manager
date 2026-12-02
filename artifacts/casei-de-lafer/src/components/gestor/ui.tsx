@@ -11,6 +11,18 @@ export async function api<T = any>(url: string, init?: { method?: string; body?:
     headers: init?.body ? { "Content-Type": "application/json" } : undefined,
     body: init?.body ? JSON.stringify(init.body) : undefined,
   });
+  return readApiResponse<T>(res);
+}
+
+/** Igual a api(), para mandar arquivo (formulário multipart, POST). */
+export async function apiForm<T = any>(url: string, form: FormData): Promise<T> {
+  const res = await fetch(url, { method: "POST", body: form });
+  // A Vercel recusa corpo acima de 4,5 MB antes de chegar à rota, com uma resposta que não é JSON.
+  if (res.status === 413) throw new Error("O arquivo passa do limite de 4 MB. Diminua o PDF ou a foto e tente de novo.");
+  return readApiResponse<T>(res);
+}
+
+async function readApiResponse<T>(res: Response): Promise<T> {
   if (res.redirected && res.url.includes("/admin/login")) {
     window.location.href = "/admin/login";
     throw new Error("Sessão expirada. Entre novamente.");
