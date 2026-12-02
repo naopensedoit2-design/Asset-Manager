@@ -3,12 +3,17 @@
 
 import { prisma } from "@/lib/prisma";
 import * as gestor from "@/lib/gestor/service";
+import { AVISO_PREFIX } from "./aviso";
+import { linkButtonMessage } from "./client";
 import { waCanSend } from "./config";
 import { falaDoServico, precisaLembrete, textoLembrete } from "./lembrete";
+import { notifyOwner } from "./notify";
 import { processContact } from "./process";
 import { respondidaDeVerdade } from "./espera";
 import { precisaResgate } from "./resgate";
 import { sendText } from "./send";
+import { precisaCobranca, situacao, textoCobranca } from "./situacao";
+import { marcarCobranca, marcasDeEspera } from "./situacao-service";
 import { contactLabel, isPaused } from "./store";
 
 const KEY = "lembretesUltimaRodada";
@@ -36,11 +41,19 @@ export async function sendFollowUps(now = new Date()): Promise<{ enviados: numbe
   });
 
   let enviados = 0;
+  const marcas = await marcasDeEspera(candidates.map((c) => c.id));
   for (const c of candidates) {
     const last = c.messages[0] ?? null;
     const order = c.orderId ? await prisma.order.findUnique({ where: { id: c.orderId }, select: { status: true } }) : null;
     const lembradoDepois = c.messages.some((m) => m.kind === "lembrete" && c.lastInboundAt && m.createdAt > c.lastInboundAt);
-    const pareceLead = Boolean(c.orderId) || c.messages.some((m) => m.direction === "in" && falaDoServico(m.text));
+    // Quem veio de um anúncio de clique para o WhatsApp é lead mesmo que só tenha mandado a mensagem pronta.
+    const veioDeAnuncio = Boolean(c.adSourceId || c.adClickId || c.adAt);
+    const pareceLead = Boolean(c.orderId) || veioDeAnuncio || c.messages.some((m) => m.direction === "in" && falaDoServico(m.text));
+    const m = marcas.get(c.id);
+    const equipeDeve = situacao(
+      { last: null, lastInboundAt: c.lastInboundAt, aviso: m?.aviso ?? null, ultimaDoDonoAt: m?.ultimaDoDonoAt ?? null, dispensadaAt: m?.dispensadaAt ?? null },
+      now,
+    ).equipeDeve;
     const ok = precisaLembrete(
       {
         isOwner: c.isOwner,
@@ -52,15 +65,45 @@ export async function sendFollowUps(now = new Date()): Promise<{ enviados: numbe
         lembradoDepois,
         pedidoFechado: Boolean(order && CLOSED.includes(order.status)),
         pareceLead,
+        equipeDeve,
       },
       now,
     );
     if (!ok) continue;
     const name = c.name || (await contactLabel(c));
-    const sent = await sendText(c, textoLembrete(name.startsWith("+") ? "" : name), { author: "margot", kind: "lembrete" });
+    const sent = await sendText(c, textoLembrete(name.startsWith("+") ? "" : name, last?.text ?? ""), { author: "margot", kind: "lembrete" });
     if (sent.ok) enviados++;
   }
+  await cobrarEquipe(now).catch((e) => console.error("[whatsapp] lembrete ao dono", e));
   return { enviados };
+}
+
+/**
+ * A nossa equipe deve resposta há 3 h ou mais (aviso de orçamento, "precisa de você"): o dono recebe um lembrete,
+ * uma vez por aviso, com até quando dá para responder pelo número da Margot. A cliente não recebe nada: ela espera a gente.
+ */
+export async function cobrarEquipe(now = new Date()): Promise<{ cobrados: number }> {
+  const avisos = await prisma.setting.findMany({ where: { key: { startsWith: AVISO_PREFIX } }, select: { key: true } });
+  const ids = avisos.map((a) => Number(a.key.slice(AVISO_PREFIX.length))).filter((n) => Number.isInteger(n) && n > 0);
+  if (!ids.length) return { cobrados: 0 };
+  const contacts = await prisma.waContact.findMany({ where: { id: { in: ids }, isOwner: false, ignoredAt: null, blockedAt: null } });
+  const marcas = await marcasDeEspera(contacts.map((c) => c.id));
+  let cobrados = 0;
+  for (const c of contacts) {
+    const m = marcas.get(c.id);
+    if (!m?.aviso) continue;
+    const sit = situacao({ last: null, lastInboundAt: c.lastInboundAt, aviso: m.aviso, ultimaDoDonoAt: m.ultimaDoDonoAt, dispensadaAt: m.dispensadaAt }, now);
+    if (!precisaCobranca(sit, m.cobradoAvisoAt, now)) continue;
+    // Marca antes de avisar: duas rodadas juntas não mandam dois lembretes.
+    await marcarCobranca(c.id, m.aviso.at);
+    const nome = await contactLabel(c);
+    const janelaAte = c.lastInboundAt ? new Date(c.lastInboundAt.getTime() + 24 * 3_600_000) : null;
+    const t = textoCobranca(nome, sit, janelaAte, now);
+    const link = `${gestor.siteUrl()}/admin/conversas/${c.id}`;
+    await notifyOwner({ text: t.text, summary: t.summary, build: () => linkButtonMessage(t.text, "Abrir conversa", link) });
+    cobrados++;
+  }
+  return { cobrados };
 }
 
 const RESGATE_KEY = "resgateUltimaRodada";
