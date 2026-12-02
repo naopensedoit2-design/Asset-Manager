@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { prisma } from "@/lib/prisma";
 import { getSettings, siteUrl } from "@/lib/gestor/service";
 import { dateToISO, type QuoteItem, type Settings } from "@/lib/gestor/rules";
+import { itensParaOCasal } from "@/lib/gestor/regiao";
 
 export type DocKind = "casamento" | "ensaio";
 
@@ -47,7 +48,8 @@ export async function loadDocData(token: string): Promise<DocData | null> {
   });
   const quote = order?.quotes[0];
   if (!order || !quote) return null;
-  const items = (quote.items as unknown as QuoteItem[]) ?? [];
+  // A faixa de região entra no próprio serviço ("Carro da Noiva · Litoral Norte"): o casal não vê "adicional de região".
+  const items = itensParaOCasal((quote.items as unknown as QuoteItem[]) ?? []);
   return {
     orderId: order.id,
     kind: kindOf(items),
