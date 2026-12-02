@@ -10,7 +10,7 @@ import { listConversations } from "@/lib/wa/admin";
 import { waMissing } from "@/lib/wa/config";
 import { bookings } from "@/lib/google/bookings";
 import { googleAgenda } from "@/lib/google/calendar";
-import { buildQueue, buildStops, type HojeData, type PendingApproval, type WaitingConversation } from "./hoje";
+import { buildQueue, buildStops, conversasRecentes, type HojeData, type PendingApproval, type WaitingConversation } from "./hoje";
 import { buildRoutineRecord, parseRoutine, ROUTINE_KEY, ROUTINE_REJECT_KEY, type SummaryResult } from "./routine";
 
 /** Confirmação pedida pela Margot vale por 3 dias (mesma regra de resolveAction). */
@@ -82,6 +82,8 @@ export async function getHoje(now = new Date()): Promise<HojeData> {
       windowOpen: c.windowOpen,
       waitingSince: c.last?.at ?? c.lastMessageAt,
       lastText: c.last?.text ?? "",
+      clientWaiting: c.clientWaiting,
+      team: c.team,
     }));
 
   const fila = buildQueue({
@@ -122,6 +124,21 @@ export async function getHoje(now = new Date()): Promise<HojeData> {
       aPagarVencidoCents: overdue.reduce((sum, b) => sum + b.amountCents, 0),
     },
     paradas: buildStops(dash.upcoming, today, 5, bookings(agenda.items, today).map((b) => ({ ...b, order: orderOf(b.id) }))),
+    conversas: conversasRecentes(
+      conversations.map((c) => ({
+        id: c.id,
+        name: c.clientName ?? (c.name || c.phone),
+        isOwner: c.isOwner,
+        ignored: c.ignored,
+        paused: c.paused,
+        windowOpen: c.windowOpen,
+        lastMessageAt: c.lastMessageAt,
+        clientWaiting: c.clientWaiting,
+        team: c.team,
+        order: c.order ? { id: c.order.id, statusLabel: c.order.statusLabel } : null,
+        last: c.last ? { direction: c.last.direction, author: c.last.author, type: c.last.type, text: c.last.text, at: c.last.at } : null,
+      })),
+    ),
     rotina: { ultimaExecucao: record?.at ?? null, resumoEnviado: record?.resumoEnviado ?? null, detalhe: record?.detalhe ?? null },
   };
 }

@@ -11,7 +11,7 @@ import { useShell } from "@/components/admin/shell-context";
 import Switch from "@/components/admin/Switch";
 import { Chip, Section, Skeleton, TONE_BAR, TONE_TEXT, type Tone as UiTone } from "@/components/admin/ui";
 import { whenLabel } from "@/lib/admin/conexoes";
-import type { HojeData, QueueItem, QueueKind, Stop, Tone } from "@/lib/admin/hoje";
+import type { ConversaRecente, ConversaTom, HojeData, QueueItem, QueueKind, Stop, Tone } from "@/lib/admin/hoje";
 import { formatBRL, formatDateBR, type OrderStatus } from "@/lib/gestor/rules";
 
 const TZ = "America/Sao_Paulo";
@@ -48,6 +48,7 @@ function HojeView({ data, refreshing, onRefresh }: { data: HojeData; refreshing:
         <div className="space-y-8 min-w-0">
           <Queue data={data} />
           <Stops stops={data.paradas} />
+          <RecentConversations items={data.conversas ?? []} now={new Date(data.agora)} />
         </div>
         <div className="space-y-6 min-w-0">
           <MargotCard m={data.margot} />
@@ -185,6 +186,11 @@ function QueueCard({ item, onResolved }: { item: QueueItem; onResolved: (message
     mutationFn: (acao: "confirmar" | "cancelar") => api<{ mensagem: string }>(`/api/admin/gestor/aprovacoes/${item.approvalId}`, { body: { acao } }),
     onSuccess: (r) => onResolved(r.mensagem),
   });
+  // "Dispensar": já respondi por fora (pelo meu WhatsApp) ou não há o que responder. Volta se a pessoa escrever de novo.
+  const dismiss = useMutation({
+    mutationFn: () => api(`/api/admin/whatsapp/conversas/${item.contactId}`, { method: "PATCH", body: { acao: "dispensar" } }),
+    onSuccess: () => onResolved("Pronto, saiu da lista. Se a pessoa escrever de novo, a conversa volta para cá."),
+  });
 
   return (
     <li className="relative overflow-hidden rounded-lg border border-border-subtle bg-bg-card">
@@ -220,18 +226,31 @@ function QueueCard({ item, onResolved }: { item: QueueItem; onResolved: (message
               </Button>
             </>
           ) : (
-            <Link
-              href={item.href}
-              className="inline-flex min-h-11 items-center gap-1.5 rounded border border-border-subtle bg-bg-elevated px-4 text-sm text-text-primary transition-colors hover:border-border-gold"
-            >
-              {item.actionLabel}
-              <ChevronRight className="w-4 h-4 text-text-secondary" aria-hidden="true" />
-            </Link>
+            <>
+              <Link
+                href={item.href}
+                className="inline-flex min-h-11 items-center gap-1.5 rounded border border-border-subtle bg-bg-elevated px-4 text-sm text-text-primary transition-colors hover:border-border-gold"
+              >
+                {item.actionLabel}
+                <ChevronRight className="w-4 h-4 text-text-secondary" aria-hidden="true" />
+              </Link>
+              {item.kind === "conversa" && item.contactId !== undefined && (
+                <Button
+                  variant="ghost"
+                  onClick={() => dismiss.mutate()}
+                  disabled={dismiss.isPending}
+                  className="min-h-11"
+                  title="Já respondi por fora ou não há o que responder. Volta se a pessoa escrever de novo."
+                >
+                  {dismiss.isPending ? "Dispensando…" : "Dispensar"}
+                </Button>
+              )}
+            </>
           )}
         </div>
-        {resolve.error && (
+        {(resolve.error || dismiss.error) && (
           <div className="mt-3 pl-8">
-            <ErrorNote message={(resolve.error as Error).message} />
+            <ErrorNote message={((resolve.error ?? dismiss.error) as Error).message} />
           </div>
         )}
       </div>
@@ -329,6 +348,60 @@ function Stops({ stops }: { stops: Stop[] }) {
             );
           })}
         </ol>
+      )}
+    </Section>
+  );
+}
+
+// ─── Conversas recentes ──────────────────────────────────────
+
+const CONVERSA_TOM: Record<ConversaTom, UiTone> = { ok: "ok", info: "info", warn: "warn", neutral: "muted" };
+
+/** Hora curta da última mensagem: "21:41" hoje, "ontem", ou "28/11". */
+function quando(iso: string, now: Date): string {
+  const dia = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: TZ }).format(d);
+  const d = new Date(iso);
+  if (dia(d) === dia(now)) return new Intl.DateTimeFormat("pt-BR", { timeZone: TZ, hour: "2-digit", minute: "2-digit" }).format(d);
+  if (dia(d) === dia(new Date(now.getTime() - 86_400_000))) return "ontem";
+  return new Intl.DateTimeFormat("pt-BR", { timeZone: TZ, day: "2-digit", month: "2-digit" }).format(d);
+}
+
+function RecentConversations({ items, now }: { items: ConversaRecente[]; now: Date }) {
+  return (
+    <Section
+      title="Conversas recentes"
+      right={
+        <Link href="/admin/conversas" className="text-sm text-gold underline underline-offset-4">
+          Todas as conversas
+        </Link>
+      }
+    >
+      {items.length === 0 ? (
+        <div className="rounded-lg border border-border-subtle bg-bg-card px-5 py-6">
+          <MessageCircle className="w-6 h-6 text-text-muted" aria-hidden="true" />
+          <p className="mt-2 text-sm text-text-secondary">Nenhuma conversa com cliente ainda. Quando alguém escrever para a Margot, aparece aqui.</p>
+        </div>
+      ) : (
+        <ul className="rounded-lg border border-border-subtle bg-bg-card divide-y divide-border-subtle">
+          {items.map((c) => (
+            <li key={c.id}>
+              <Link href={`/admin/conversas/${c.id}`} className="group flex items-start gap-3 px-4 py-3.5 sm:px-5 min-h-11">
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-baseline gap-2">
+                    <span className="truncate font-medium text-text-primary group-hover:underline underline-offset-4 decoration-border-gold">{c.name}</span>
+                    <span className="ml-auto shrink-0 text-xs tabular-nums text-text-secondary">{quando(c.at, now)}</span>
+                  </span>
+                  <span className="mt-0.5 block text-sm text-text-secondary line-clamp-2">{c.preview}</span>
+                  <span className="mt-2 flex flex-wrap items-center gap-2">
+                    <Chip tone={CONVERSA_TOM[c.tone]}>{c.status}</Chip>
+                    {c.orderLabel && <Chip tone="gold">{c.orderLabel}</Chip>}
+                  </span>
+                </span>
+                <ChevronRight className="mt-1 w-4 h-4 shrink-0 text-text-muted" aria-hidden="true" />
+              </Link>
+            </li>
+          ))}
+        </ul>
       )}
     </Section>
   );
