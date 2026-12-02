@@ -10,7 +10,8 @@ import { truncate } from "./format";
 import { notifyOwner } from "./notify";
 import { idsDeOrdem, ordenar, proximaPosicaoNoTopo } from "./ordem";
 import { formatPhone, phoneVariants } from "./phone";
-import { sendText } from "./send";
+import { conferirAnexo, conferirLegenda } from "./anexo";
+import { sendFile, sendText } from "./send";
 import { isPaused, ownerPhone, PAUSED_FOREVER, windowOpen, type WaContact } from "./store";
 import { NOTICE_TYPES } from "./view";
 import { soAcolhimento } from "./espera";
@@ -173,10 +174,8 @@ export async function ignoredCount() {
   return prisma.waContact.count({ where: { isOwner: false, ignoredAt: { not: null } } });
 }
 
-/** Leonardo responde pelo painel: a mensagem sai pelo número da Margot e ela pausa nesta conversa. */
-export async function sendAsLeonardo(id: number, text: string) {
-  const body = text.trim().slice(0, 4000);
-  if (!body) throw new RuleError("mensagem_vazia", "Escreva a mensagem.", 400);
+/** Conversa em que o Leonardo pode responder agora pelo número da Margot; se não puder, o erro diz por quê. */
+async function replyableContact(id: number) {
   if (!waCanSend()) throw new RuleError("whatsapp_desligado", "O WhatsApp ainda não está configurado (veja Regras).", 503);
   const contact = await prisma.waContact.findUnique({ where: { id } });
   if (!contact) throw new RuleError("conversa_nao_encontrada", "Conversa não encontrada.", 404);
@@ -188,16 +187,52 @@ export async function sendAsLeonardo(id: number, text: string) {
       409,
     );
   }
+  return contact;
+}
+
+/** Depois que o Leonardo responde pelo painel (texto ou arquivo): a Margot fica quieta 24h nesta conversa. */
+async function afterOwnerReply(contact: WaContact) {
+  if (contact.isOwner) return;
+  const until = new Date(Date.now() + MANUAL_PAUSE_HOURS * 3_600_000);
+  const keep = contact.pausedUntil && contact.pausedUntil > until ? contact.pausedUntil : until;
+  // notifiedAt zerado: a próxima mensagem da pessoa é novidade e deve chegar no celular dele.
+  // Quem recebe resposta dele deixa de ser "ignorada": senão o que a pessoa responder passaria batido.
+  const wake = contact.ignoredAt ? { ignoredAt: null, ignoredReason: "" } : {};
+  await prisma.waContact.update({ where: { id: contact.id }, data: { pausedUntil: keep, unread: 0, notifiedAt: null, ...wake } });
+}
+
+/** Leonardo responde pelo painel: a mensagem sai pelo número da Margot e ela pausa nesta conversa. */
+export async function sendAsLeonardo(id: number, text: string) {
+  const body = text.trim().slice(0, 4000);
+  if (!body) throw new RuleError("mensagem_vazia", "Escreva a mensagem.", 400);
+  const contact = await replyableContact(id);
   const r = await sendText(contact, body, { author: "leonardo" });
   if (!r.ok) throw new RuleError("falha_envio", explainError(r.error), 502);
-  if (!contact.isOwner) {
-    const until = new Date(Date.now() + MANUAL_PAUSE_HOURS * 3_600_000);
-    const keep = contact.pausedUntil && contact.pausedUntil > until ? contact.pausedUntil : until;
-    // notifiedAt zerado: a próxima mensagem da pessoa é novidade e deve chegar no celular dele.
-    // Quem recebe resposta dele deixa de ser "ignorada": senão o que a pessoa responder passaria batido.
-    const wake = contact.ignoredAt ? { ignoredAt: null, ignoredReason: "" } : {};
-    await prisma.waContact.update({ where: { id }, data: { pausedUntil: keep, unread: 0, notifiedAt: null, ...wake } });
+  await afterOwnerReply(contact);
+  return getConversation(id);
+}
+
+/**
+ * PDF ou foto pelo painel (Conversas → 📎), como o Leonardo, pelo número da Margot: mesmas regras da resposta em
+ * texto (janela de 24h, bloqueio, Margot pausada depois). O texto da caixa vai como legenda do arquivo.
+ */
+export async function sendFileAsLeonardo(id: number, arquivo: { nome: string; dados: Buffer }, texto: string) {
+  const conferido = conferirAnexo({ nome: arquivo.nome, tamanho: arquivo.dados.length, inicio: arquivo.dados.subarray(0, 1024) });
+  if (!conferido.ok) throw new RuleError("arquivo_invalido", conferido.erro, 400);
+  const legenda = conferirLegenda(texto);
+  if (!legenda.ok) throw new RuleError("legenda_longa", legenda.erro, 400);
+  const contact = await replyableContact(id);
+  const { anexo } = conferido;
+  let r;
+  try {
+    r = await sendFile(contact, { data: arquivo.dados, mime: anexo.mime, fileName: anexo.nome, kind: anexo.tipo }, legenda.legenda, "leonardo");
+  } catch (e) {
+    // A subida do arquivo para a Meta falhou: nada foi enviado nem gravado.
+    console.error(`[whatsapp] subir arquivo para contato ${contact.id}`, e);
+    throw new RuleError("falha_envio", explainError(e), 502);
   }
+  if (!r.ok) throw new RuleError("falha_envio", explainError(r.error), 502);
+  await afterOwnerReply(contact);
   return getConversation(id);
 }
 
