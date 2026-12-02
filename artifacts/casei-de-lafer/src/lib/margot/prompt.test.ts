@@ -230,13 +230,16 @@ test("só o adicional de saída/fuga tem o valor escondido", () => {
   assert.equal(isSaidaDosNoivos({ name: "Ensaio Pré-Wedding", isAddon: false }), false);
 });
 
-test("a faixa Caxias e região é incluída pela própria Margot e a saída vai para a equipe", () => {
+test("as faixas por região (várias, e o cadastro antigo de Caxias) são incluídas pela própria Margot e a saída vai para a equipe", () => {
   for (const channel of CHANNELS) {
     const { fixed } = buildSystemPrompt(ctx(channel, { services: SERVICOS }));
-    assert.ok(fixed.includes('Faixa "Caxias e região"'), channel);
-    assert.ok(fixed.includes('adicionais chamados "Região de Caxias"'), channel);
+    assert.ok(fixed.includes("Faixas por região"), channel);
+    assert.ok(fixed.includes('adicionais cujo nome começa com "Região"'), channel);
+    assert.ok(fixed.includes('"Região: Litoral Norte (Carro da Noiva)"'), channel);
+    assert.ok(fixed.includes('"Região de Caxias (Ensaio Pré-Wedding)"'), channel);
     assert.ok(fixed.includes("Esse adicional você mesma inclui"), channel);
-    assert.ok(fixed.includes('adicional (menos o "Região de Caxias")'), channel);
+    assert.ok(fixed.includes("nunca de \"adicional\" ou \"taxa de região\""), channel);
+    assert.ok(fixed.includes("adicional (menos os de região)"), channel);
     assert.ok(fixed.includes("saída dos noivos"), channel);
   }
 });

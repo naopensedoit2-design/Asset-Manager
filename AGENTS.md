@@ -11,20 +11,21 @@ Uma data só comporta um evento (existe um único carro).
 ### Serviços e preços atuais (editáveis em /admin → Regras)
 | Serviço | Preço |
 |---|---|
-| Carro da Noiva (valor-base: Gramado e Canela) | a partir de R$ 2.400,00 |
-| Adicional "Região de Caxias (Carro da Noiva)" | + R$ 200,00 (a partir de R$ 2.600,00 em Caxias e região) |
-| Ensaio Pré-Wedding (valor-base: Gramado e Canela) | a partir de R$ 1.950,00 |
-| Adicional "Região de Caxias (Ensaio)" | + R$ 250,00 (a partir de R$ 2.200,00 em Caxias e região) |
+| Carro da Noiva (valor-base: Hortênsias) | a partir de R$ 2.500,00 |
+| Ensaio Pré-Wedding (valor-base: Hortênsias) | a partir de R$ 2.050,00 |
+| Faixa "Região: Uva e Vinho" (Carro da Noiva / Ensaio) | + R$ 200,00 (R$ 2.700,00 / R$ 2.250,00) |
+| Faixa "Região: Litoral Norte" (Carro da Noiva / Ensaio) | + R$ 400,00 (R$ 2.900,00 / R$ 2.450,00) |
+| Faixa "Região: Porto Alegre" (Carro da Noiva / Ensaio) | + R$ 400,00 (R$ 2.900,00 / R$ 2.450,00) |
 | Adicional "Saída dos Noivos" (carro permanece após a chegada da noiva para um segundo deslocamento no mesmo local) | valor combinado pela equipe: **não é exposto** no site, no Instagram nem pela Margot (o orçamento em PDF mostra) |
 
-Faixas decididas pelo dono em 07/11/2026. Os valores vivem em Regras (banco): a Margot lê os serviços de lá. As cidades de "Caxias e região" ficam no texto de Regras → Área de atendimento, nunca no código. Em Regras, o preço-base passa a ser 2.400 e 1.950, e os dois adicionais "Região de Caxias" são cadastrados como serviços adicionais.
+Faixas por região decididas pelo dono em 02/12/2026 (antes, 07/11: só "Região de Caxias"). Os valores vivem em Regras (banco): a Margot lê os serviços de lá. Cada faixa é um serviço adicional em Regras cujo nome começa com "Região" e traz o serviço entre parênteses ("Região: Litoral Norte (Carro da Noiva)"; o nome antigo "Região de Caxias (…)" continua valendo). A Margot inclui a faixa sozinha; no orçamento e no Termo ela entra no próprio serviço ("Carro da Noiva · Litoral Norte", `src/lib/gestor/regiao.ts`, com testes). As cidades de cada região ficam no texto de Regras → Área de atendimento, nunca no código. Site e Instagram mostram só o valor-base ("a partir de").
 
 ### Regras comerciais (editáveis em /admin → Regras)
 - Sinal de **40%** via Pix para reservar a data; a data só é bloqueada no calendário público depois que o sinal é pago.
 - Saldo de 60% até 1 dia antes do evento.
 - Reserva provisória sem sinal expira em 48h (padrão).
 - Cancelamento: sinal não reembolsável (reserva de data). Ensaios: chuva forte permite remarcar sem custo em até 60 dias.
-- Ensaio Pré-Wedding: a partir de R$ 1.950 (R$ 2.200 em Caxias e região), até 3h com o carro em um único local de ensaio (segundo local é orçado à parte); traje de motorista (chofer) só mediante solicitação, sem custo (já está no valor).
+- Ensaio Pré-Wedding: a partir de R$ 2.050 (mais a faixa da região, como no Carro da Noiva), até 3h com o carro em um único local de ensaio (segundo local é orçado à parte); traje de motorista (chofer) só mediante solicitação, sem custo (já está no valor).
 - Raio de atendimento: Serra Gaúcha; fora dela, valor avaliado caso a caso.
 - **Os preços são "a partir de" (valor-base), mas a meta é o valor exato.** A Margot monta a ficha do orçamento antes de falar de preço e só diz "a partir de" se a pessoa insistir numa faixa (uma vez); a proposta sai com o valor exato (`registrar_pedido`) ou pela equipe (`encaminhar_para_equipe` com a ficha). A região de valor-base é o texto de Regras → Área de atendimento (banco, nunca o código). Cidade fora dela, ou trajeto da noiva até a cerimônia acima de ~10 km: a equipe confirma o valor final, e a Margot não apresenta total, sinal e saldo como definitivos nem manda o link da proposta (anota "valor por distância a confirmar" no resumo e usa `encaminhar_para_equipe`). Adicionais, pacotes e decoração também vão para a equipe. **A Margot nunca revela de onde o carro sai, a cidade-base, quilometragens nem o raio**: são parâmetros internos do dono e o repositório é público, então não os escreva aqui, em testes ou em exemplos.
 
