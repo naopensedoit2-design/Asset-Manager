@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { use, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Ban, Bell, BellOff, CheckCheck, ChevronRight, EllipsisVertical, Pause, Play, Send, ShieldCheck, Smile, User } from "lucide-react";
-import { api, ErrorNote, Loading, whatsappLink } from "@/components/gestor/ui";
+import { ArrowLeft, Ban, Bell, BellOff, CheckCheck, ChevronRight, EllipsisVertical, FileText, Image as ImageIcon, Paperclip, Pause, Play, Send, ShieldCheck, Smile, User, X } from "lucide-react";
+import { api, apiForm, ErrorNote, Loading, whatsappLink } from "@/components/gestor/ui";
+import { ANEXO_ACEITOS, ANEXO_MAX_BYTES, LEGENDA_MAX, tamanhoLegivel } from "@/lib/wa/anexo";
 import { formatDateBR } from "@/lib/gestor/rules";
 import { type ConversationSummary } from "@/components/gestor/wa";
 import { Bubble, NoticePill, type ChatMessage } from "@/components/gestor/wa-message";
@@ -397,7 +398,29 @@ function Composer({
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** PDF ou foto escolhido no 📎: sai junto com o texto da caixa, que vira a legenda. */
+  const [file, setFile] = useState<File | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
+
+  /** Primeira conferência no aparelho (o servidor confere de novo pelo conteúdo, em src/lib/wa/anexo.ts). */
+  function pickFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const f = e.target.files?.[0] ?? null;
+    e.target.value = ""; // escolher o mesmo arquivo de novo precisa disparar a troca
+    if (!f) return;
+    if (f.size > ANEXO_MAX_BYTES) {
+      setError(`O arquivo tem ${tamanhoLegivel(f.size)}, e o limite é de 4 MB. Diminua o PDF ou a foto e tente de novo.`);
+      return;
+    }
+    const ok = /\.(pdf|jpe?g|png)$/i.test(f.name) || ANEXO_ACEITOS.split(",").includes(f.type);
+    if (!ok) {
+      setError("Por aqui dá para mandar PDF, JPG ou PNG.");
+      return;
+    }
+    setError(null);
+    setFile(f);
+    requestAnimationFrame(() => input.current?.focus());
+  }
 
   /** Põe o emoji onde está o cursor (ou no fim) e devolve o foco à caixa de texto. */
   function insertEmoji(emoji: string) {
@@ -443,12 +466,23 @@ function Composer({
     );
   }
 
+  const captionTooLong = Boolean(file) && text.trim().length > LEGENDA_MAX;
+
   async function sendNow() {
-    if (!text.trim()) return;
+    if (!text.trim() && !file) return;
+    if (captionTooLong) return;
     setBusy(true);
     setError(null);
     try {
-      onSent(await api<Conversation>(`/api/admin/whatsapp/conversas/${id}`, { body: { texto: text } }));
+      if (file) {
+        const form = new FormData();
+        form.append("arquivo", file);
+        form.append("texto", text);
+        onSent(await apiForm<Conversation>(`/api/admin/whatsapp/conversas/${id}/arquivo`, form));
+        setFile(null);
+      } else {
+        onSent(await api<Conversation>(`/api/admin/whatsapp/conversas/${id}`, { body: { texto: text } }));
+      }
       setText("");
     } catch (e) {
       setError((e as Error).message);
@@ -463,28 +497,67 @@ function Composer({
         {error && <ErrorNote message={error} />}
         {c.windowOpen ? (
           <>
-            <div className="flex items-end gap-2">
+            {file && (
+              <div className="flex items-center gap-2 rounded-xl bg-wa-input pl-3 pr-1 py-1 text-sm text-wa-input-text">
+                {file.type.startsWith("image/") ? (
+                  <ImageIcon className="w-5 h-5 shrink-0" aria-hidden="true" />
+                ) : (
+                  <FileText className="w-5 h-5 shrink-0" aria-hidden="true" />
+                )}
+                <span className="flex-1 min-w-0 truncate">{file.name}</span>
+                <span className="shrink-0 text-xs text-wa-placeholder">{tamanhoLegivel(file.size)}</span>
+                <button
+                  type="button"
+                  onClick={() => setFile(null)}
+                  disabled={busy}
+                  aria-label="Tirar o arquivo"
+                  className="w-10 h-10 shrink-0 rounded-full grid place-items-center hover:bg-wa-composer cursor-pointer disabled:opacity-50"
+                >
+                  <X className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
+            )}
+            <div className="flex items-end gap-1.5 sm:gap-2">
               <EmojiButton onPick={insertEmoji} />
+              <button
+                type="button"
+                onClick={() => picker.current?.click()}
+                disabled={busy}
+                aria-label="Anexar PDF ou foto"
+                title="Anexar PDF ou foto"
+                className="w-11 h-11 shrink-0 rounded-full grid place-items-center text-wa-placeholder hover:bg-wa-input cursor-pointer disabled:opacity-50"
+              >
+                <Paperclip className="w-6 h-6" aria-hidden="true" />
+              </button>
+              <input ref={picker} type="file" accept={ANEXO_ACEITOS} onChange={pickFile} className="hidden" tabIndex={-1} />
               <textarea
                 ref={input}
                 value={text}
                 onChange={(e) => setText(e.target.value)}
                 rows={Math.min(5, Math.max(1, text.split("\n").length))}
-                placeholder="Escreva como Leonardo…"
-                aria-label="Mensagem"
-                className="flex-1 resize-none rounded-[22px] bg-wa-input px-4 py-2.5 text-base sm:text-[15px] leading-5 text-wa-input-text placeholder:text-wa-placeholder"
+                // Curto como no WhatsApp: com o 📎 a caixa ficou mais estreita e o texto antigo quebrava em duas linhas
+                // no celular. O "assinado como você" continua na linha de baixo.
+                placeholder={file ? "Legenda (opcional)…" : "Mensagem"}
+                aria-label={file ? "Legenda do arquivo" : "Mensagem"}
+                className="flex-1 min-w-0 resize-none rounded-[22px] bg-wa-input px-4 py-2.5 text-base sm:text-[15px] leading-5 text-wa-input-text placeholder:text-wa-placeholder"
               />
               <button
                 type="button"
                 onClick={sendNow}
-                disabled={busy || !text.trim()}
-                aria-label="Enviar"
+                disabled={busy || (!text.trim() && !file) || captionTooLong}
+                aria-label={file ? "Enviar arquivo" : "Enviar"}
                 className="w-11 h-11 shrink-0 rounded-full grid place-items-center bg-wa-send text-wa-send-text cursor-pointer disabled:opacity-50"
               >
                 <Send className="w-5 h-5" aria-hidden="true" />
               </button>
             </div>
+            {captionTooLong && (
+              <p className="px-2 text-center text-[11px] text-wa-placeholder">
+                A legenda do arquivo vai até {LEGENDA_MAX} caracteres (tem {text.trim().length}). Mande o texto longo numa mensagem separada.
+              </p>
+            )}
             <p className="px-2 text-center text-[11px] text-wa-placeholder">
+              {busy && file ? "Enviando o arquivo… " : ""}
               Sai pelo número da Margot, assinado como você.{" "}
               {c.ignored
                 ? "Ao responder, a conversa deixa de ser ignorada e a Margot pausa nela por 24h."
