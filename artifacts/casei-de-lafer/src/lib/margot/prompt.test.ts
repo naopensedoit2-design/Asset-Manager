@@ -301,3 +301,9 @@ test("valor por distância: só avisa a equipe com a ficha completa; no WhatsApp
   assert.ok(wa.includes("destaque em *negrito* o que você está pedindo"));
   assert.ok(!buildSystemPrompt(ctx("site")).fixed.includes("valor_distancia"));
 });
+
+test("engano vem antes da apresentação do primeiro contato", () => {
+  const wa = buildSystemPrompt(ctx("whatsapp")).fixed;
+  assert.ok(wa.includes("a regra de engano vem primeiro"));
+  assert.ok(wa.indexOf("chame só marcar_engano") < wa.indexOf("1. No primeiro contato"));
+});

@@ -29,7 +29,7 @@ import { attachMedia, mediaBlocks, visibleMedia } from "./media";
 import { toWhatsApp, truncate } from "./format";
 import { buildHistory } from "./history";
 import { AVISO_PREFIX, deveAvisar, lerUltimoAviso } from "./aviso";
-import { ENGANO_TEXTO } from "./engano";
+import { ENGANO_TEXTO, enganoObvio } from "./engano";
 import { CAMPOS_FICHA, falaDeDistancia, faltandoNaFicha, instrucaoFaltando, linhasFicha, type Ficha } from "./ficha";
 import { notifyOwner } from "./notify";
 import { descreverRecados } from "./recados";
@@ -548,6 +548,13 @@ export async function respondToClient(contact: WaContact, pending: WaMessage[]):
   });
   rows.reverse();
   const firstContact = !rows.some((r) => r.direction === "out" && r.status !== "falhou" && (r.author === "margot" || r.author === "leonardo"));
+  // Engano óbvio no primeiro contato (assunto de salão, nada de casamento): mensagem padrão sem chamar a IA (engano.ts).
+  const inbound = rows.filter((r) => r.direction === "in").map((r) => r.text ?? "");
+  if (firstContact && !contact.orderId && !contact.clientId && enganoObvio(inbound)) {
+    await prisma.waContact.update({ where: { id: contact.id }, data: { ignoredAt: new Date(), ignoredReason: "engano", unread: 0 } });
+    await sendText(contact, ENGANO_TEXTO, { author: "margot", kind: "engano" });
+    return;
+  }
   // Pedido já encerrado (evento passado, perdido, cancelado) não é "o pedido desta conversa":
   // se a pessoa voltar para um novo evento, a Margot registra um pedido novo.
   let orderId = contact.orderId;
