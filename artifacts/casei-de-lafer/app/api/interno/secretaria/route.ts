@@ -63,7 +63,7 @@ export async function GET(req: NextRequest) {
     where: { contactId: owner.id, createdAt: { gte: since } },
     orderBy: { id: "asc" },
     take: 600,
-    select: { id: true, createdAt: true, direction: true, author: true, type: true, text: true, fileName: true, action: true, actionDoneAt: true },
+    select: { id: true, createdAt: true, direction: true, author: true, type: true, text: true, fileName: true, action: true, actionDoneAt: true, status: true, kind: true },
   });
   return NextResponse.json(
     { ok: true, data: { contato: owner.id, dias, total: rows.length, mensagens: rows.map((r) => linha(r, owner.isOwner ? "leonardo" : "cliente")) } },

@@ -36,3 +36,13 @@ test("na conversa de cliente, quem escreve é o cliente; o dono assumindo aparec
   assert.equal(linha({ ...base, direction: "in", author: "cliente" }, "cliente").de, "cliente");
   assert.equal(linha({ ...base, direction: "out", author: "leonardo" }, "cliente").de, "leonardo");
 });
+
+test("das mensagens que saíram, a leitura mostra se o aviso chegou, ficou na fila ou falhou", () => {
+  const base = { id: 1, createdAt: new Date("2026-12-02T00:41:00Z"), author: "margot", type: "interactive", text: "💰 Orçamento", fileName: "", action: "", actionDoneAt: null };
+  const fila = linha({ ...base, direction: "out", status: "pendente", kind: "aviso" });
+  assert.equal(fila.status, "pendente");
+  assert.equal(fila.tipoDeEnvio, "aviso");
+  const entrada = linha({ ...base, direction: "in", author: "cliente", status: "recebida", kind: "" }, "cliente");
+  assert.equal(entrada.status, undefined);
+  assert.equal(entrada.tipoDeEnvio, undefined);
+});

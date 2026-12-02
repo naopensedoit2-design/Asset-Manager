@@ -30,6 +30,10 @@ export interface LinhaConversa {
   texto: string;
   /** Mensagem com botão de confirmação: o que foi proposto e se ele confirmou. */
   acao?: string;
+  /** Só das que saíram: entregue, lida, pendente (na fila da janela de 24 h) ou falhou. Mostra se um aviso chegou. */
+  status?: string;
+  /** Só das que saíram, quando tem: aviso, confirmacao, resumo_diario, lembrete, engano, reserva… */
+  tipoDeEnvio?: string;
 }
 
 export function linha(m: {
@@ -42,11 +46,15 @@ export function linha(m: {
   fileName: string;
   action: string;
   actionDoneAt: Date | null;
+  status?: string;
+  kind?: string;
 }, quemEscreve: "leonardo" | "cliente" = "leonardo"): LinhaConversa {
   // Na conversa de um cliente, o que sai assinado pelo dono (ele assumiu) aparece como "leonardo".
   const de = m.direction === "in" ? quemEscreve : m.author === "sistema" ? "sistema" : m.author === "leonardo" ? "leonardo" : "margot";
   const texto = semDocumentos(m.text || (m.fileName ? `[arquivo: ${m.fileName}]` : `[${m.type}]`)).slice(0, 4000);
   const out: LinhaConversa = { id: m.id, em: m.createdAt.toISOString(), de, tipo: m.type, texto };
+  if (m.direction === "out" && m.status) out.status = m.status;
+  if (m.direction === "out" && m.kind) out.tipoDeEnvio = m.kind;
   if (m.action) {
     let tipo = "";
     try {
