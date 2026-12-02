@@ -340,7 +340,7 @@ function ConversationRow({
   const l = c.last;
   const unread = c.unread > 0;
   const color = tom({ isOwner: c.isOwner, hasOrder: c.order !== null, waiting: isWaiting(c), onlyNotice: c.onlyNotice, paused: c.paused });
-  const showChips = c.order || c.paused || c.waiting || c.ignored || c.blocked || c.isOwner;
+  const showChips = c.order || c.paused || c.waiting || c.team || c.ignored || c.blocked || c.isOwner;
   return (
     <li
       ref={liRef}
@@ -402,8 +402,13 @@ function ConversationRow({
                   <PauseCircle className="w-3 h-3" aria-hidden="true" /> Margot pausada
                 </span>
               )}
-              {isWaiting(c) && !c.paused && !c.ignored && !c.isOwner && (
-                <span className="text-[11px] border border-info/40 bg-info/10 text-info rounded-full px-2 py-0.5">Esperando resposta</span>
+              {c.team && !c.ignored && !c.isOwner ? (
+                <span className="text-[11px] border border-warn/40 bg-warn/10 text-warn rounded-full px-2 py-0.5">Espera a nossa equipe</span>
+              ) : (
+                isWaiting(c) &&
+                !c.paused &&
+                !c.ignored &&
+                !c.isOwner && <span className="text-[11px] border border-info/40 bg-info/10 text-info rounded-full px-2 py-0.5">Esperando resposta</span>
               )}
               {c.onlyNotice && !c.ignored && !c.isOwner && (
                 <span className="text-[11px] border border-border-subtle bg-bg-elevated text-text-muted rounded-full px-2 py-0.5">Só aviso do WhatsApp</span>

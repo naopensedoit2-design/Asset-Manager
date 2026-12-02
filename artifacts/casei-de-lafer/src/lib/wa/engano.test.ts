@@ -5,6 +5,7 @@ import { looksLikeLead, triageInbound } from "./triage.ts";
 
 test("mensagem de engano: apresenta a Margot e a empresa, diz que pode ser engano e convida a voltar", () => {
   assert.match(ENGANO_TEXTO, /número errado/);
+  assert.match(ENGANO_TEXTO, /^Olá! Este número agora é da Eu Casei de Lafer/, "diz que o número mudou de dono");
   assert.match(ENGANO_TEXTO, /Margot/);
   assert.match(ENGANO_TEXTO, /Eu Casei de Lafer/);
   assert.match(ENGANO_TEXTO, /nossa equipe/);

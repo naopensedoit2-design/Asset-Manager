@@ -9,8 +9,10 @@ import { linkButtonMessage } from "./client";
 import { notifyOwner } from "./notify";
 import { countByKind, monthStart, quotaReport } from "./quota";
 import { contactLabel } from "./store";
-import { esperaResposta } from "./espera";
+import { AVISO_PREFIX } from "./aviso";
 import { conversasLinha, resumoParte, SILENT_TYPES } from "./resumo";
+import { avisoDeOrcamento, horaCurta, situacao } from "./situacao";
+import { marcasDeEspera } from "./situacao-service";
 
 export async function dailySummary(now = new Date()) {
   const today = todayISO(now);
@@ -22,7 +24,40 @@ export async function dailySummary(now = new Date()) {
   });
   // Aviso de sistema do WhatsApp (ex.: troca de número) não é cliente esperando resposta. Quem só recebeu o
   // acolhimento automático (reserva da Margot sem IA, resposta automática) ainda espera a equipe.
-  const unanswered = await Promise.all(waiting.filter((c) => esperaResposta(c.messages[0])).map((c) => contactLabel(c)));
+  // "Dispensar" (o dono já respondeu por fora) tira da lista até a pessoa escrever de novo (situacao.ts).
+  const marcas = await marcasDeEspera(waiting.map((c) => c.id));
+  const espera = (c: (typeof waiting)[number]) => {
+    const m = marcas.get(c.id);
+    const last = c.messages[0];
+    return situacao(
+      {
+        last: last ? { direction: last.direction, author: last.author, kind: last.kind } : null,
+        lastInboundAt: c.lastInboundAt,
+        aviso: null,
+        ultimaDoDonoAt: m?.ultimaDoDonoAt ?? null,
+        dispensadaAt: m?.dispensadaAt ?? null,
+      },
+      now,
+    ).clienteEspera;
+  };
+  const unanswered = await Promise.all(waiting.filter(espera).map((c) => contactLabel(c)));
+
+  // Quem espera a nossa equipe: a Margot avisou (orçamento, "precisa de você") e ninguém respondeu à pessoa ainda.
+  const avisos = await prisma.setting.findMany({ where: { key: { startsWith: AVISO_PREFIX } }, select: { key: true } });
+  const avisoIds = avisos.map((a) => Number(a.key.slice(AVISO_PREFIX.length))).filter((n) => Number.isInteger(n) && n > 0);
+  const comAviso = avisoIds.length
+    ? await prisma.waContact.findMany({ where: { id: { in: avisoIds }, isOwner: false, ignoredAt: null, blockedAt: null } })
+    : [];
+  const marcasAviso = await marcasDeEspera(comAviso.map((c) => c.id));
+  const teamOwes: string[] = [];
+  const teamIds = new Set<number>();
+  for (const c of comAviso) {
+    const m = marcasAviso.get(c.id);
+    const sit = situacao({ last: null, lastInboundAt: c.lastInboundAt, aviso: m?.aviso ?? null, ultimaDoDonoAt: m?.ultimaDoDonoAt ?? null, dispensadaAt: m?.dispensadaAt ?? null }, now);
+    if (!sit.equipeDeve || !sit.equipeDesde) continue;
+    teamIds.add(c.id);
+    teamOwes.push(`${await contactLabel(c)} (${avisoDeOrcamento(sit.motivo) ? "proposta" : "retorno"}, desde ${horaCurta(sit.equipeDesde)})`);
+  }
 
   // Margot desligada em Regras: o resumo lembra, para ela não ficar parada sem ninguém perceber.
   const settings = await gestor.getSettings();
@@ -55,8 +90,10 @@ export async function dailySummary(now = new Date()) {
   if (todays.length) lines.push(`\n*Hoje:* ${todays.map(describe).join("; ")}`);
   if (tomorrows.length) lines.push(`*Amanhã:* ${tomorrows.map(describe).join("; ")}`);
   if (alerts.length) lines.push(`\n*Atenção*\n${alerts.map((a) => `• ${a.title}`).join("\n")}`);
-  const waitingToday = waiting.filter((c) => esperaResposta(c.messages[0]) && c.lastInboundAt && c.lastInboundAt >= since).length;
+  // "Esperando" conta também quem espera a nossa equipe: a Margot respondeu, mas a resposta de verdade é nossa.
+  const waitingToday = waiting.filter((c) => (espera(c) || teamIds.has(c.id)) && c.lastInboundAt && c.lastInboundAt >= since).length;
   lines.push(`\n${conversasLinha({ escreveram: wroteToday, esperando: waitingToday })}`);
+  if (teamOwes.length) lines.push(`*Esperando a nossa equipe:* ${teamOwes.slice(0, 5).join(", ")}`);
   if (unanswered.length) lines.push(`*Esperando resposta no WhatsApp:* ${unanswered.slice(0, 5).join(", ")}`);
   if (newLeads || newOrders || closed || reminders) {
     lines.push(
@@ -78,6 +115,7 @@ export async function dailySummary(now = new Date()) {
     todays.length ? `hoje ${todays.map((o) => o.client.name).join(" e ")}` : "",
     tomorrows.length ? `amanhã ${tomorrows.map((o) => o.client.name).join(" e ")}` : "",
     alerts.length ? `${alerts.length} alerta${alerts.length > 1 ? "s" : ""}` : "",
+    teamOwes.length ? `${teamOwes.length} esperando a nossa equipe` : "",
     unanswered.length ? `${unanswered.length} conversa${unanswered.length > 1 ? "s" : ""} esperando` : "",
     newLeads ? `${newLeads} lead${newLeads > 1 ? "s" : ""} novo${newLeads > 1 ? "s" : ""}` : "",
     closed ? `${closed} data${closed > 1 ? "s" : ""} fechada${closed > 1 ? "s" : ""}` : "",

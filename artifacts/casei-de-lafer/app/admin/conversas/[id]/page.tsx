@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { use, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Ban, Bell, BellOff, ChevronRight, EllipsisVertical, Pause, Play, Send, ShieldCheck, User } from "lucide-react";
+import { ArrowLeft, Ban, Bell, BellOff, CheckCheck, ChevronRight, EllipsisVertical, Pause, Play, Send, ShieldCheck, Smile, User } from "lucide-react";
 import { api, ErrorNote, Loading, whatsappLink } from "@/components/gestor/ui";
 import { formatDateBR } from "@/lib/gestor/rules";
 import { type ConversationSummary } from "@/components/gestor/wa";
@@ -103,6 +103,13 @@ export default function ConversationPage({ params }: { params: Promise<{ id: str
                     ? ` até ${new Date(data.contact.pausedUntil).toLocaleString("pt-BR", { timeZone: TZ, dateStyle: "short", timeStyle: "short" })}`
                     : ""}
                   : você está atendendo. Mensagens novas chegam no seu WhatsApp.
+                </NoticePill>
+              )}
+              {data.contact.team && !data.contact.isOwner && !data.contact.ignored && (
+                <NoticePill>
+                  A Margot chamou a nossa equipe em{" "}
+                  {new Date(data.contact.team.since).toLocaleString("pt-BR", { timeZone: TZ, dateStyle: "short", timeStyle: "short" })}
+                  {data.contact.team.reason ? `: ${data.contact.team.reason}` : ""}. A pessoa espera o retorno. Já respondeu por fora? Toque em ⋮ e em “Marcar como respondida”.
                 </NoticePill>
               )}
               {data.messages.length === 0 && <NoticePill>Nenhuma mensagem ainda.</NoticePill>}
@@ -308,6 +315,14 @@ function TopBar({ c, busy, act }: { c: ConversationSummary; busy: boolean; act: 
       {menu && !c.isOwner && (
         <div id="menu-conversa" className="border-t border-wa-bar-text/15">
           <div className="max-w-3xl mx-auto px-2 sm:px-4 py-1.5">
+            {!c.ignored && (
+              <MenuItem
+                icon={CheckCheck}
+                title="Marcar como respondida"
+                hint="Já respondi por fora ou não há o que responder. Sai de Hoje e do resumo até a pessoa escrever de novo."
+                onClick={() => run("dispensar")}
+              />
+            )}
             {c.ignored ? (
               <MenuItem
                 icon={Bell}
@@ -382,6 +397,19 @@ function Composer({
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
+
+  /** Põe o emoji onde está o cursor (ou no fim) e devolve o foco à caixa de texto. */
+  function insertEmoji(emoji: string) {
+    const el = input.current;
+    const start = el?.selectionStart ?? text.length;
+    const end = el?.selectionEnd ?? text.length;
+    setText(text.slice(0, start) + emoji + text.slice(end));
+    requestAnimationFrame(() => {
+      el?.focus();
+      el?.setSelectionRange(start + emoji.length, start + emoji.length);
+    });
+  }
 
   if (c.isOwner) {
     return (
@@ -436,7 +464,9 @@ function Composer({
         {c.windowOpen ? (
           <>
             <div className="flex items-end gap-2">
+              <EmojiButton onPick={insertEmoji} />
               <textarea
+                ref={input}
                 value={text}
                 onChange={(e) => setText(e.target.value)}
                 rows={Math.min(5, Math.max(1, text.split("\n").length))}
@@ -477,6 +507,74 @@ function Composer({
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+/** Emojis mais usados com os casais; os outros, pelo teclado do sistema (Windows + ponto, Control + Command + Espaço no Mac). */
+const EMOJIS = ["💍", "✨", "🤍", "🚗", "📍", "📅", "😊", "🥰", "🙏", "👏", "🎉", "🥂", "💐", "📸", "✅", "👍", "❤️", "😉"];
+
+function EmojiButton({ onPick }: { onPick: (emoji: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    const onDown = (e: PointerEvent) => {
+      if (box.current && !box.current.contains(e.target as Node)) setOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("pointerdown", onDown);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("pointerdown", onDown);
+    };
+  }, [open]);
+
+  return (
+    <div ref={box} className="relative shrink-0">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-label="Inserir emoji"
+        aria-expanded={open}
+        aria-controls="emojis-resposta"
+        title="Emojis"
+        className="w-11 h-11 rounded-full grid place-items-center text-wa-placeholder hover:bg-wa-input cursor-pointer"
+      >
+        <Smile className="w-6 h-6" aria-hidden="true" />
+      </button>
+      {open && (
+        <div
+          id="emojis-resposta"
+          role="group"
+          aria-label="Emojis"
+          className="absolute bottom-12 left-0 z-40 w-[264px] rounded-xl bg-wa-input p-2 shadow-[0_2px_10px_var(--wa-shadow)]"
+        >
+          <div className="grid grid-cols-6 gap-1">
+            {EMOJIS.map((e) => (
+              <button
+                key={e}
+                type="button"
+                onClick={() => {
+                  onPick(e);
+                  setOpen(false);
+                }}
+                aria-label={`Inserir ${e}`}
+                className="h-10 w-10 rounded-lg grid place-items-center text-xl hover:bg-wa-composer cursor-pointer"
+              >
+                {e}
+              </button>
+            ))}
+          </div>
+          <p className="px-1 pt-2 text-[11px] leading-snug text-wa-input-text">
+            Outros emojis: tecla Windows + ponto (.) no computador; no Mac, Control + Command + Espaço.
+          </p>
+        </div>
+      )}
     </div>
   );
 }

@@ -13,6 +13,10 @@ export interface ConversationSummary {
   unread: number;
   lastMessageAt: string | null;
   waiting: boolean;
+  /** A pessoa escreveu por último (ou só recebeu o acolhimento automático) e ninguém respondeu. */
+  clientWaiting?: boolean;
+  /** A Margot chamou a nossa equipe (orçamento, "precisa de você") e o dono ainda não respondeu à pessoa. */
+  team?: { since: string; reason: string } | null;
   /** Conversa ignorada: a Margot não responde, o dono não é avisado e nada conta como não lida. */
   ignored: boolean;
   /** Por que (manual, encaminhada, figurinha, video, contato, localizacao); vazio quando não está ignorada. */

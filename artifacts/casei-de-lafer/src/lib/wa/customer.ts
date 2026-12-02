@@ -32,6 +32,9 @@ import { AVISO_PREFIX, deveAvisar, lerUltimoAviso } from "./aviso";
 import { ENGANO_TEXTO, enganoObvio } from "./engano";
 import { CAMPOS_FICHA, falaDeDistancia, faltandoNaFicha, instrucaoFaltando, linhasFicha, type Ficha } from "./ficha";
 import { notifyOwner } from "./notify";
+import { avisoDaPromessa, LEMBRETE_AVISO, prometeRetornoDaEquipe } from "./retorno";
+import { situacao } from "./situacao";
+import { marcarAvisoEquipe, marcasDe } from "./situacao-service";
 import { descreverRecados } from "./recados";
 import { recadosDaCliente } from "./recados-service";
 import { canonicalPhone, formatPhone, phoneVariants } from "./phone";
@@ -129,6 +132,8 @@ interface State {
   usage: CallUsage[];
   /** marcar_engano deu certo nesta rodada: a pessoa recebe a mensagem padrão (engano.ts), não o texto do modelo. */
   engano?: boolean;
+  /** Algum aviso ao dono saiu nesta resposta (pedido novo, reserva, comprovante, encaminhar_para_equipe). */
+  avisou?: boolean;
 }
 
 // ─── Contexto da conversa ────────────────────────────────────
@@ -229,6 +234,7 @@ async function runTool(name: string, input: any, s: State): Promise<unknown> {
           summary: `novo pedido de ${o.client.name} para ${r.resultado.data}, total ${r.resultado.total}${recados.length ? " (tem recado seu sobre ela)" : ""}`,
           build: () => linkButtonMessage(body, "Abrir pedido", adminLink(`pedidos/${r.orderId}`)),
         });
+        s.avisou = true;
       }
       return {
         ...r.resultado,
@@ -276,6 +282,7 @@ async function runTool(name: string, input: any, s: State): Promise<unknown> {
           summary: `${order.client.name} quer fechar o pedido ${order.id}; sinal de ${formatBRL(amount)}`,
           build: () => linkButtonMessage(body, "Abrir pedido", adminLink(`pedidos/${order.id}`)),
         });
+        s.avisou = true;
       }
       if (sinal?.status === "recebido") return { ja_confirmado: true, mensagem: "O sinal já foi recebido; a data está garantida." };
       return {
@@ -328,6 +335,7 @@ async function runTool(name: string, input: any, s: State): Promise<unknown> {
           summary: `${who(s)} mandou um comprovante${valor ? ` de ${valor}` : ""} sem pedido registrado`,
           build: () => linkButtonMessage(body, "Abrir conversa", adminLink(`conversas/${s.contact.id}`)),
         });
+        s.avisou = true;
         return { ok: true, instrucao: "Agradeça e diga que nossa equipe confere e retorna em seguida." };
       }
 
@@ -351,6 +359,7 @@ async function runTool(name: string, input: any, s: State): Promise<unknown> {
         header,
         copy,
       );
+      s.avisou = true;
       return { ok: true, instrucao: "Agradeça e diga que nossa equipe confere e confirma a reserva em seguida." };
     }
 
@@ -363,6 +372,7 @@ async function runTool(name: string, input: any, s: State): Promise<unknown> {
 
     if (name === "encaminhar_para_equipe") {
       let motivo = String(input?.motivo ?? "").slice(0, 500);
+      let orcamento: { ficha: Ficha; linhas: string; obs: string } | null = null;
       // Valor por distância: o dono só é chamado com a ficha completa (pendência de 30/11/2026, ficha.ts).
       if (input?.tipo === "valor_distancia" || (input?.tipo !== "outro" && falaDeDistancia(motivo))) {
         const ficha: Ficha = {};
@@ -370,24 +380,45 @@ async function runTool(name: string, input: any, s: State): Promise<unknown> {
         ficha.cidade = typeof input?.cidade === "string" ? input.cidade : "";
         const faltam = faltandoNaFicha(ficha);
         if (faltam.length) return { ok: false, aviso_enviado: false, instrucao: instrucaoFaltando(faltam) };
-        motivo = `${motivo}\n${linhasFicha(ficha)}`.slice(0, 1200);
+        orcamento = { ficha, linhas: linhasFicha(ficha), obs: motivo };
+        motivo = `${motivo}\n${orcamento.linhas}`.slice(0, 1200);
       }
       await appendOrderNote(s.orderId, `[Margot pediu sua ajuda] ${motivo}`);
-      // Assunto novo avisa sempre; o mesmo assunto repetido em 10 minutos, não.
+      // Assunto novo avisa sempre; o mesmo assunto repetido em 10 minutos, não (já está avisado).
       const chave = `${AVISO_PREFIX}${s.contact.id}`;
       const salvo = await prisma.setting.findUnique({ where: { key: chave } });
       if (deveAvisar(lerUltimoAviso(salvo?.value), Date.now(), motivo)) {
-        const body = `🙋 ${who(s)} (${formatPhone(s.contact.waId)}${s.orderId ? ` · pedido #${s.orderId}` : ""}) precisa de você:\n${motivo}`;
+        const quem = `${who(s)} (${formatPhone(s.contact.waId)}${s.orderId ? ` · pedido #${s.orderId}` : ""})`;
+        const primeiro = who(s).split(/\s|&/)[0];
+        // Orçamento: a ficha inteira e o jeito mais curto de responder (o valor, que a secretária transforma em proposta).
+        const body = orcamento
+          ? [
+              `💰 Orçamento para calcular: ${quem}`,
+              orcamento.linhas,
+              orcamento.obs ? `📝 ${orcamento.obs}` : "",
+              `👉 Me responda com o valor (ex.: “${primeiro}: R$ X”) que eu preparo a mensagem com a proposta para você confirmar.`,
+            ]
+              .filter(Boolean)
+              .join("\n")
+          : `🙋 ${quem} precisa de você:\n${motivo}`;
+        const resumo = orcamento
+          ? `${who(s)} espera o valor do orçamento: ${[orcamento.ficha.data, orcamento.ficha.servico, orcamento.ficha.local_cerimonia].filter(Boolean).join(", ")}`
+          : `${who(s)} precisa de você: ${motivo}`;
         await notifyOwner({
           text: body,
-          summary: `${who(s)} precisa de você: ${motivo}`,
+          summary: resumo,
           build: () => linkButtonMessage(body, "Abrir conversa", adminLink(`conversas/${s.contact.id}`)),
         });
         await prisma.waContact.update({ where: { id: s.contact.id }, data: { notifiedAt: new Date() } });
-        const valor = JSON.stringify({ at: Date.now(), motivo });
-        await prisma.setting.upsert({ where: { key: chave }, create: { key: chave, value: valor }, update: { value: valor } });
+        await marcarAvisoEquipe(s.contact.id, motivo);
       }
-      return { ok: true, instrucao: "Diga que nossa equipe já foi avisada e responde por aqui mesmo assim que puder." };
+      s.avisou = true;
+      return {
+        ok: true,
+        instrucao: orcamento
+          ? "Diga que recebeu tudo e que a nossa equipe confere o trajeto e envia a proposta com o valor exato por aqui mesmo. Não repita o \"a partir de\". Se ainda não mandou o site nesta conversa, sugira-o para ela ver as fotos e como tudo funciona enquanto isso."
+          : "Diga que nossa equipe já foi avisada e responde por aqui mesmo assim que puder.",
+      };
     }
 
     return { erro: `Ferramenta desconhecida: ${name}` };
@@ -494,6 +525,32 @@ async function replyUnsupported(contact: WaContact, pending: WaMessage[]): Promi
   await forwardToOwner(contact, pending, "pedi que reenviasse em texto, áudio, foto ou PDF");
 }
 
+/** Um aviso recente (até 2 h) ainda cobre a promessa de retorno: a equipe já sabe desta conversa. */
+const AVISO_COBRE_MS = 2 * 3_600_000;
+
+/** A equipe já sabe desta conversa? Aviso nesta resposta, ou um aviso recente que o dono ainda não respondeu. */
+async function equipeCoberta(s: State): Promise<boolean> {
+  if (s.avisou) return true;
+  const m = await marcasDe(s.contact.id);
+  const sit = situacao({ last: null, lastInboundAt: null, aviso: m.aviso, ultimaDoDonoAt: m.ultimaDoDonoAt, dispensadaAt: m.dispensadaAt }, new Date());
+  return sit.equipeDeve && sit.equipeDesde !== null && Date.now() - sit.equipeDesde.getTime() < AVISO_COBRE_MS;
+}
+
+/** A Margot prometeu o retorno e não avisou nem depois do lembrete: o código avisa o dono (melhor um aviso a mais). */
+async function avisarPromessa(s: State, pending: WaMessage[], resposta: string) {
+  const fala = pending.map((m) => m.text || "").filter(Boolean).join("\n");
+  const a = avisoDaPromessa({ nome: who(s), telefone: formatPhone(s.contact.waId), pedido: s.orderId, falaDaPessoa: fala, resposta });
+  console.warn(`[whatsapp] promessa sem aviso ao contato ${s.contact.id}: o código avisou o dono`);
+  await notifyOwner({
+    text: a.text,
+    summary: a.summary,
+    build: () => linkButtonMessage(a.text, "Abrir conversa", adminLink(`conversas/${s.contact.id}`)),
+  });
+  await prisma.waContact.update({ where: { id: s.contact.id }, data: { notifiedAt: new Date() } });
+  await marcarAvisoEquipe(s.contact.id, a.motivo);
+  s.avisou = true;
+}
+
 export async function respondToClient(contact: WaContact, pending: WaMessage[]): Promise<void> {
   const settings = await gestor.getSettings();
   const meaningful = pending.filter((m) => !["reaction", "sticker"].includes(m.type));
@@ -596,23 +653,44 @@ export async function respondToClient(contact: WaContact, pending: WaMessage[]):
   attachMedia(messages, await mediaBlocks(visibleMedia(pending)));
 
   try {
-    const result = await runAgent({
-      system: systemBlocks(prompt.fixed, prompt.variable),
-      tools: WA_TOOLS,
-      messages,
-      runTool: (name, input) => runTool(name, input, s),
-      usage: s.usage,
-      stop: () => s.engano === true,
-    });
+    const system = systemBlocks(prompt.fixed, prompt.variable);
+    const run = (msgs: { role: string; content: unknown }[]) =>
+      runAgent({
+        system,
+        tools: WA_TOOLS,
+        messages: msgs,
+        runTool: (name, input) => runTool(name, input, s),
+        usage: s.usage,
+        stop: () => s.engano === true,
+      });
+    const result = await run(messages);
     if (s.engano) {
       // Número errado: texto padrão aprovado pelo dono, sem aviso a ele (engano.ts).
       await sendText(s.contact, ENGANO_TEXTO, { author: "margot", kind: "engano" });
       return;
     }
-    const text = result.exhausted
+    let text = result.exhausted
       ? "Vou pedir para nossa equipe continuar com você por aqui, tudo bem? Ela já foi avisada."
       : toWhatsApp(result.text);
-    if (result.exhausted) await forwardToOwner(s.contact, meaningful, "a Margot se enrolou nesta conversa");
+    if (result.exhausted) {
+      await forwardToOwner(s.contact, meaningful, "a Margot se enrolou nesta conversa");
+      await marcarAvisoEquipe(s.contact.id, "a Margot se enrolou nesta conversa e prometeu o retorno da equipe");
+    }
+
+    // Retorno da equipe só com aviso (caso de 01/12/2026: "a nossa equipe confirma e responde por aqui", sem aviso).
+    // A Margot corrige uma vez; se mesmo assim a promessa ficar sem aviso, o próprio código avisa o dono.
+    if (!result.exhausted && text && prometeRetornoDaEquipe(text) && !(await equipeCoberta(s))) {
+      console.warn(`[whatsapp] promessa de retorno sem aviso ao contato ${s.contact.id}: pedindo à Margot que corrija`);
+      const retry = await run([...messages, { role: "assistant", content: result.text }, { role: "user", content: LEMBRETE_AVISO }]);
+      if (s.engano) {
+        await sendText(s.contact, ENGANO_TEXTO, { author: "margot", kind: "engano" });
+        return;
+      }
+      const corrigido = retry.exhausted ? "" : toWhatsApp(retry.text);
+      if (corrigido) text = corrigido;
+      if (prometeRetornoDaEquipe(text) && !(await equipeCoberta(s))) await avisarPromessa(s, meaningful, text);
+    }
+
     if (text) await sendText(s.contact, text, { author: "margot" });
     else {
       // O modelo terminou sem escrever nada: a pessoa não pode ficar sem retorno e o dono precisa saber.

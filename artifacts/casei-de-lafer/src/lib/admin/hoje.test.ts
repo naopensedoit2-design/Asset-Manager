@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { Alert } from "../gestor/rules.ts";
-import { agoLabel, approvalSummary, buildQueue, buildStops, conversationNeed, daysLabel, queueCounts, type QueueInput, type WaitingConversation } from "./hoje.ts";
+import { agoLabel, approvalSummary, buildQueue, buildStops, conversasRecentes, conversationNeed, daysLabel, etiquetaConversa, queueCounts, type ConversaEntrada, type QueueInput, type WaitingConversation } from "./hoje.ts";
 
 const now = new Date("2026-10-30T10:00:00Z"); // 07:00 em São Paulo
 const today = "2026-10-30";
@@ -257,4 +257,83 @@ test("buildStops: pedido ligado a um casamento da Google mostra o local e a hora
       [8, "Igreja Matriz", "15:00"],
     ],
   );
+});
+
+// ─── A nossa equipe deve resposta, "Dispensar" e conversas recentes (02/12/2026) ──
+
+test("a Margot prometeu o retorno da equipe: entra na fila mesmo com a última mensagem sendo dela", () => {
+  // Caso de 01/12: ficha completa, aviso ao dono, e a conversa não aparecia (a última mensagem era da Margot).
+  const team = { since: minutesAgo(40), reason: "Orçamento do Carro da Noiva: valor por distância" };
+  const n = conversationNeed(conv({ clientWaiting: false, waitingSince: null, team }), { now, margotWhatsappOn: true })!;
+  assert.equal(n.title, "Camila & Rafael espera a proposta da nossa equipe");
+  assert.equal(n.tone, "atencao");
+  assert.match(n.detail, /^Orçamento do Carro da Noiva: valor por distância · A Margot avisou há 40 min\.$/);
+  assert.equal(n.action, "Responder");
+});
+
+test("equipe devendo há 3 h ou mais fica urgente; com a janela fechada, manda responder pelo WhatsApp dele", () => {
+  const team = { since: minutesAgo(200), reason: "Cliente pede o reenvio do contrato" };
+  const n = conversationNeed(conv({ team, windowOpen: false }), { now, margotWhatsappOn: true })!;
+  assert.equal(n.tone, "urgente");
+  assert.equal(n.title, "Camila & Rafael espera o retorno da nossa equipe");
+  assert.match(n.detail, /responda pelo seu\.$/);
+  assert.equal(n.action, "Abrir a conversa");
+});
+
+test("conversa dispensada (clientWaiting falso e sem equipe devendo) sai da fila", () => {
+  assert.equal(conversationNeed(conv({ paused: true, clientWaiting: false }), { now, margotWhatsappOn: true }), null);
+});
+
+test("item de conversa leva o id para o botão Dispensar; os outros, não", () => {
+  const q = buildQueue({ ...base, conversations: [conv({ id: 7, paused: true })], bills: [] });
+  assert.equal(q[0].kind, "conversa");
+  assert.equal(q[0].contactId, 7);
+  const a = buildQueue({ ...base, approvals: [{ id: 3, text: "Confirma?", createdAt: minutesAgo(1) }] });
+  assert.equal(a[0].contactId, undefined);
+});
+
+const entrada = (over: Partial<ConversaEntrada> = {}): ConversaEntrada => ({
+  id: 1,
+  name: "Ana",
+  isOwner: false,
+  ignored: false,
+  paused: false,
+  windowOpen: true,
+  lastMessageAt: minutesAgo(10),
+  clientWaiting: false,
+  team: null,
+  order: null,
+  last: { direction: "out", author: "margot", type: "text", text: "Para eu preparar a sua proposta, *qual é a data do casamento*?", at: minutesAgo(10) },
+  ...over,
+});
+
+test("conversas recentes: sem a do dono e sem ignoradas, da mais nova para a mais velha, com quem falou por último", () => {
+  const lista = conversasRecentes([
+    entrada({ id: 1, name: "Ana", last: { direction: "in", author: "cliente", type: "text", text: "13/02/2027", at: minutesAgo(30) } }),
+    entrada({ id: 2, name: "Bia", last: { direction: "out", author: "leonardo", type: "text", text: "Olá, Bia! Segue a proposta.", at: minutesAgo(5) } }),
+    entrada({ id: 3, name: "Você", isOwner: true }),
+    entrada({ id: 4, name: "Spam", ignored: true }),
+    entrada({ id: 5, name: "Cris", last: null }),
+  ]);
+  assert.deepEqual(lista.map((c) => c.id), [2, 1]);
+  assert.equal(lista[0].preview, "Você: Olá, Bia! Segue a proposta.");
+  assert.equal(lista[0].status, "Você respondeu");
+  assert.equal(lista[1].preview, "13/02/2027");
+});
+
+test("etiqueta da conversa diz quem espera quem", () => {
+  assert.deepEqual(etiquetaConversa(entrada({ team: { since: minutesAgo(5), reason: "Orçamento: valor por distância" } })), { status: "Espera a proposta", tone: "warn" });
+  assert.deepEqual(etiquetaConversa(entrada({ clientWaiting: true, paused: true })), { status: "Espera você", tone: "warn" });
+  assert.deepEqual(etiquetaConversa(entrada({ clientWaiting: true, windowOpen: false })), { status: "Sem resposta há mais de 24 h", tone: "warn" });
+  assert.deepEqual(etiquetaConversa(entrada({ clientWaiting: true })), { status: "Margot respondendo", tone: "info" });
+  assert.deepEqual(etiquetaConversa(entrada()), { status: "Margot atendendo", tone: "ok" });
+  assert.equal(conversasRecentes([entrada()], 5)[0].orderLabel, null);
+  assert.equal(conversasRecentes([entrada({ order: { id: 9, statusLabel: "Orçamento enviado" } })], 5)[0].orderLabel, "#9 · Orçamento enviado");
+});
+
+test("prévia das conversas sem os asteriscos do negrito e motivo com letra maiúscula", () => {
+  const [c] = conversasRecentes([entrada()]);
+  assert.equal(c.preview, "Margot: Para eu preparar a sua proposta, qual é a data do casamento?");
+  const n = conversationNeed(conv({ team: { since: minutesAgo(5), reason: "a Margot disse que a nossa equipe responde por aqui" } }), { now, margotWhatsappOn: true })!;
+  assert.match(n.detail, /^A Margot disse que a nossa equipe responde por aqui · /);
 });

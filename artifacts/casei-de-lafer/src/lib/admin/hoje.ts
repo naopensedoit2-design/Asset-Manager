@@ -4,6 +4,7 @@
 
 import { diffDays, formatBRL, formatDateBR, type Alert } from "../gestor/rules.ts";
 import type { Booking } from "../google/bookings.ts";
+import { avisoDeOrcamento, URGENTE_APOS_MS } from "../wa/situacao.ts";
 
 export type Tone = "urgente" | "atencao" | "info";
 export type QueueKind = "aprovacao" | "sistema" | "alerta" | "conversa" | "conta";
@@ -18,6 +19,8 @@ export interface QueueItem {
   actionLabel: string;
   /** Só nas aprovações: id da mensagem da Margot que espera o "sim". */
   approvalId?: number;
+  /** Só nas conversas: id da conversa, para o botão "Dispensar" (já respondi por fora / nada a responder). */
+  contactId?: number;
 }
 
 export interface PendingApproval {
@@ -34,6 +37,10 @@ export interface WaitingConversation {
   /** Quando a pessoa escreveu a última mensagem que ainda não foi respondida. */
   waitingSince: string | null;
   lastText: string;
+  /** A pessoa espera resposta (escreveu por último ou só recebeu o acolhimento automático). Sem o campo: sim. */
+  clientWaiting?: boolean;
+  /** A Margot chamou a nossa equipe e o dono ainda não respondeu à pessoa (situacao.ts). */
+  team?: { since: string; reason: string } | null;
 }
 
 export interface OpenBill {
@@ -119,7 +126,20 @@ export function conversationNeed(
   c: WaitingConversation,
   ctx: { now: Date; margotWhatsappOn: boolean },
 ): { tone: Tone; title: string; detail: string; action: string } | null {
-  if (!c.waitingSince) return null;
+  // A nossa equipe deve uma resposta (a Margot prometeu o retorno): aparece mesmo com a última mensagem sendo dela.
+  if (c.team) {
+    const since = agoLabel(c.team.since, ctx.now);
+    const late = ctx.now.getTime() - new Date(c.team.since).getTime() >= URGENTE_APOS_MS;
+    const janela = c.windowOpen ? "" : " Passaram as 24h do WhatsApp: responda pelo seu.";
+    const motivo = c.team.reason ? clip(c.team.reason.charAt(0).toUpperCase() + c.team.reason.slice(1), 120) : "";
+    return {
+      tone: late ? "urgente" : "atencao",
+      title: `${c.name} espera ${avisoDeOrcamento(c.team.reason) ? "a proposta" : "o retorno"} da nossa equipe`,
+      detail: `${motivo ? `${motivo} · ` : ""}A Margot avisou ${since}.${janela}`.trim(),
+      action: c.windowOpen ? "Responder" : "Abrir a conversa",
+    };
+  }
+  if (c.clientWaiting === false || !c.waitingSince) return null;
   const since = agoLabel(c.waitingSince, ctx.now);
   const minutes = (ctx.now.getTime() - new Date(c.waitingSince).getTime()) / 60_000;
   const quote = c.lastText ? `“${clip(c.lastText)}”` : "";
@@ -190,7 +210,16 @@ export function buildQueue(input: QueueInput): QueueItem[] {
   for (const c of conversations) {
     const need = conversationNeed(c, { now, margotWhatsappOn: input.margotWhatsappOn });
     if (!need) continue;
-    items.push({ id: `cv:${c.id}`, kind: "conversa", tone: need.tone, title: need.title, detail: need.detail, href: `/admin/conversas/${c.id}`, actionLabel: need.action });
+    items.push({
+      id: `cv:${c.id}`,
+      kind: "conversa",
+      tone: need.tone,
+      title: need.title,
+      detail: need.detail,
+      href: `/admin/conversas/${c.id}`,
+      actionLabel: need.action,
+      contactId: c.id,
+    });
   }
 
   for (const b of bills) {
@@ -358,6 +387,73 @@ export function buildStops(orders: StopInput[], today: string, limit = 5, google
     .slice(0, limit);
 }
 
+// ─── Conversas recentes (a "palhinha" do que a Margot está fazendo) ──
+
+export interface ConversaEntrada {
+  id: number;
+  name: string;
+  isOwner: boolean;
+  ignored: boolean;
+  paused: boolean;
+  windowOpen: boolean;
+  lastMessageAt: string | null;
+  clientWaiting?: boolean;
+  team?: { since: string; reason: string } | null;
+  order: { id: number; statusLabel: string } | null;
+  last: { direction: string; author: string; type: string; text: string; at: string } | null;
+}
+
+export type ConversaTom = "ok" | "info" | "warn" | "neutral";
+
+export interface ConversaRecente {
+  id: number;
+  name: string;
+  /** Hora da última mensagem (ISO). */
+  at: string;
+  /** "Margot: …", "Você: …" ou o texto da pessoa. */
+  preview: string;
+  status: string;
+  tone: ConversaTom;
+  orderLabel: string | null;
+}
+
+const AUTOR: Record<string, string> = { margot: "Margot", leonardo: "Você", sistema: "Automático" };
+
+/** Situação da conversa em uma etiqueta, do ponto de vista do dono. */
+export function etiquetaConversa(c: ConversaEntrada): { status: string; tone: ConversaTom } {
+  if (c.team) return { status: avisoDeOrcamento(c.team.reason) ? "Espera a proposta" : "Espera a nossa equipe", tone: "warn" };
+  if (c.clientWaiting && c.paused) return { status: "Espera você", tone: "warn" };
+  if (c.clientWaiting && !c.windowOpen) return { status: "Sem resposta há mais de 24 h", tone: "warn" };
+  if (c.clientWaiting) return { status: "Margot respondendo", tone: "info" };
+  if (c.paused) return { status: "Você assumiu", tone: "neutral" };
+  if (c.last?.direction === "out" && c.last.author === "leonardo") return { status: "Você respondeu", tone: "neutral" };
+  return { status: "Margot atendendo", tone: "ok" };
+}
+
+/** As conversas com cliente mais recentes (sem a sua com a Margot e sem as ignoradas), da mais nova para a mais velha. */
+export function conversasRecentes(rows: ConversaEntrada[], limit = 5): ConversaRecente[] {
+  return rows
+    .filter((c) => !c.isOwner && !c.ignored && c.last)
+    .sort((a, b) => (b.last!.at > a.last!.at ? 1 : b.last!.at < a.last!.at ? -1 : 0))
+    .slice(0, limit)
+    .map((c) => {
+      const last = c.last!;
+      const quem = last.direction === "in" ? "" : `${AUTOR[last.author] ?? "Margot"}: `;
+      // O *negrito* do WhatsApp vira texto simples na prévia.
+      const corpo = (last.text ?? "").replace(/\*([^*\n]+)\*/g, "$1").trim() || (last.type === "text" ? "" : `[${last.type}]`);
+      const e = etiquetaConversa(c);
+      return {
+        id: c.id,
+        name: c.name,
+        at: last.at,
+        preview: clip(`${quem}${corpo}`, 110),
+        status: e.status,
+        tone: e.tone,
+        orderLabel: c.order ? `#${c.order.id} · ${c.order.statusLabel}` : null,
+      };
+    });
+}
+
 // ─── Formato que a API devolve ───────────────────────────────
 
 export interface HojeData {
@@ -385,5 +481,7 @@ export interface HojeData {
     aPagarVencidoCents: number;
   };
   paradas: Stop[];
+  /** As conversas mais recentes com clientes, para ver de relance o que a Margot está fazendo. */
+  conversas: ConversaRecente[];
   rotina: { ultimaExecucao: string | null; resumoEnviado: boolean | null; detalhe: string | null };
 }

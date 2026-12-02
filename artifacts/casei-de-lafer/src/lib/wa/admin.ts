@@ -13,7 +13,9 @@ import { formatPhone, phoneVariants } from "./phone";
 import { sendText } from "./send";
 import { isPaused, ownerPhone, PAUSED_FOREVER, windowOpen, type WaContact } from "./store";
 import { NOTICE_TYPES } from "./view";
-import { esperaResposta, soAcolhimento } from "./espera";
+import { soAcolhimento } from "./espera";
+import { situacao } from "./situacao";
+import { dispensarConversa, marcasDeEspera } from "./situacao-service";
 import { voiceReady } from "./voice";
 
 /** Ao responder pelo painel, a Margot fica quieta nesta conversa por este tempo. */
@@ -72,11 +74,25 @@ export async function listConversations(filter: { orderId?: number; ignored?: bo
     where: { id: { in: contacts.map((c) => c.clientId).filter((n): n is number => n !== null) } },
     select: { id: true, name: true },
   });
+  // Quem espera quem (situacao.ts): a cliente que escreveu, ou a nossa equipe que foi chamada e ainda não respondeu.
+  const marcas = await marcasDeEspera(contacts.map((c) => c.id));
+  const now = new Date();
   const rows = await Promise.all(
     contacts.map(async (c) => {
       const last = c.messages[0];
       const order = await orderInfo(c);
       const onlyNotice = last?.direction === "in" && NOTICE_TYPES.includes(last.type);
+      const m = marcas.get(c.id);
+      const sit = situacao(
+        {
+          last: last ? { direction: last.direction, author: last.author, kind: last.kind } : null,
+          lastInboundAt: c.lastInboundAt,
+          aviso: m?.aviso ?? null,
+          ultimaDoDonoAt: m?.ultimaDoDonoAt ?? null,
+          dispensadaAt: m?.dispensadaAt ?? null,
+        },
+        now,
+      );
       return {
         ...contactView(c),
         clientName: clients.find((x) => x.id === c.clientId)?.name ?? null,
@@ -93,7 +109,11 @@ export async function listConversations(filter: { orderId?: number; ignored?: bo
             }
           : null,
         // Só o acolhimento automático (reserva da Margot sem IA, resposta automática) ainda espera a equipe.
-        waiting: esperaResposta(last) && !c.isOwner,
+        // "Dispensar" tira da espera até a pessoa escrever de novo.
+        waiting: (sit.clienteEspera || sit.equipeDeve) && !c.isOwner,
+        clientWaiting: sit.clienteEspera && !c.isOwner,
+        // A Margot chamou a nossa equipe (orçamento, "precisa de você") e o dono ainda não respondeu à pessoa.
+        team: sit.equipeDeve && sit.equipeDesde && !c.isOwner ? { since: sit.equipeDesde.toISOString(), reason: sit.motivo } : null,
         onlyAutoReply: soAcolhimento(last) && !c.isOwner,
       };
     }),
@@ -110,8 +130,15 @@ export async function getConversation(id: number) {
   const client = contact.clientId
     ? await prisma.client.findUnique({ where: { id: contact.clientId }, select: { name: true } })
     : null;
+  // A nossa equipe deve resposta nesta conversa? (aviso da Margot que o dono ainda não respondeu; situacao.ts)
+  const m = (await marcasDeEspera([contact.id])).get(contact.id);
+  const sit = situacao(
+    { last: null, lastInboundAt: contact.lastInboundAt, aviso: m?.aviso ?? null, ultimaDoDonoAt: m?.ultimaDoDonoAt ?? null, dispensadaAt: m?.dispensadaAt ?? null },
+    new Date(),
+  );
+  const team = sit.equipeDeve && sit.equipeDesde && !contact.isOwner ? { since: sit.equipeDesde.toISOString(), reason: sit.motivo } : null;
   return {
-    contact: { ...contactView(contact), clientName: client?.name ?? null, order: await orderInfo(contact) },
+    contact: { ...contactView(contact), clientName: client?.name ?? null, order: await orderInfo(contact), team },
     messages: messages
       .filter((m) => m.status !== "rascunho")
       .map((m) => ({
@@ -171,6 +198,14 @@ export async function sendAsLeonardo(id: number, text: string) {
     const wake = contact.ignoredAt ? { ignoredAt: null, ignoredReason: "" } : {};
     await prisma.waContact.update({ where: { id }, data: { pausedUntil: keep, unread: 0, notifiedAt: null, ...wake } });
   }
+  return getConversation(id);
+}
+
+/** "Dispensar": já respondido por fora ou nada a responder. Sai de Hoje e do resumo até a pessoa escrever de novo. */
+export async function dismissConversation(id: number) {
+  const contact = await prisma.waContact.findUnique({ where: { id }, select: { id: true, isOwner: true } });
+  if (!contact || contact.isOwner) throw new RuleError("conversa_nao_encontrada", "Conversa não encontrada.", 404);
+  await dispensarConversa(id);
   return getConversation(id);
 }
 

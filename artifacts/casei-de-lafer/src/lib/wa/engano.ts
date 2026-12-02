@@ -4,9 +4,11 @@
 // escrevendo. Depois dela a conversa fica ignorada (motivo "engano"): a Margot não responde mais nem avisa o dono.
 // Se a pessoa voltar falando de casamento, noiva, ensaio, carro ou valor, a conversa volta sozinha (triage.ts).
 
+// 02/12/2026: o número já foi de outra pessoa (um salão de beleza), e os clientes dela ainda escrevem. A primeira frase
+// diz isso, para a pessoa entender que precisa procurar o contato novo de quem ela queria.
 export const ENGANO_TEXTO =
-  "Olá! Acredito que esta mensagem tenha chegado ao número errado. Eu sou a Margot, do atendimento da Eu Casei de Lafer: " +
-  "levamos a noiva até a cerimônia em um carro clássico conversível, na Serra Gaúcha. " +
+  "Olá! Este número agora é da Eu Casei de Lafer, então acredito que a sua mensagem tenha chegado ao número errado. " +
+  "Eu sou a Margot, do nosso atendimento: levamos a noiva até a cerimônia em um carro clássico conversível, na Serra Gaúcha. " +
   "Se o seu assunto for casamento ou ensaio, é só nos contar por aqui que avisamos a nossa equipe. Agradecemos a compreensão!";
 
 // ─── Engano óbvio antes da IA ────────────────────────────────

@@ -40,10 +40,39 @@ test("uma vez só, e nunca para dono, ignorada, pausada, pedido fechado ou quem 
 
 test("texto usa o primeiro nome", () => {
   assert.match(textoLembrete("Ana & Beto"), /^Olá, Ana\./);
-  assert.match(textoLembrete(""), /^Olá\. Gostaria/);
+  assert.match(textoLembrete(""), /^Olá\. Sigo à disposição/);
+});
+
+test("lembrete retoma o que ficou pedido em negrito, sem oferecer outra data nem a proposta fora de contexto", () => {
+  const t = textoLembrete("Ana", "Boa notícia: *sábado, 13/02/2027* está livre. Para seguirmos, *onde você pretende se arrumar* e *onde será a cerimônia*?");
+  assert.equal(t, "Olá, Ana. Para seguirmos com a sua proposta, só preciso saber *onde você pretende se arrumar* e *onde será a cerimônia*. Assim que puder, é só me contar por aqui.");
+  assert.match(textoLembrete("Ana", "Para começar, *Qual é a data do casamento*?"), /só preciso saber \*qual é a data do casamento\*\./);
+  // Data e valor em negrito não são pedido; sem pedido, o texto é o geral.
+  assert.match(textoLembrete("Ana", "O Carro da Noiva custa *a partir de R$ 2.600,00*. *Sábado, 13/02* está livre."), /Sigo à disposição/);
+  for (const texto of [textoLembrete("Ana"), textoLembrete("Ana", "*qual é o horário da cerimônia*?")]) {
+    assert.doesNotMatch(texto, /outra data|envio a proposta|sonh|inesquec/i);
+  }
+});
+
+test("lembrete: só depois de 3 h da nossa última mensagem; vale para a mensagem que a secretária mandou pelo dono", () => {
+  // O dono respondeu 8 h depois da pessoa: nada de lembrete 10 minutos depois da resposta dele.
+  const tarde = { ...base, lastInboundAt: h(8), last: { direction: "out", author: "leonardo", kind: "pelo_leonardo", createdAt: h(0.2) } };
+  assert.equal(precisaLembrete(tarde, now), false);
+  assert.equal(precisaLembrete({ ...tarde, last: { ...tarde.last, createdAt: h(3.5) } }, now), true);
+  // Mensagem do dono pelo painel continua sem lembrete (ela pausa a Margot e é conversa dele).
+  assert.equal(precisaLembrete({ ...tarde, last: { ...tarde.last, kind: "", createdAt: h(3.5) } }, now), false);
+});
+
+test("quando a nossa equipe deve a resposta, a cliente não recebe lembrete", () => {
+  assert.equal(precisaLembrete({ ...base, equipeDeve: true }, now), false);
 });
 
 import { falaDoServico } from "./lembrete.ts";
+
+test("a mensagem pronta do anúncio (\"Quero um orçamento\") é lead", () => {
+  assert.equal(falaDoServico("Quero um orçamento"), true);
+  assert.equal(falaDoServico("Gostaria de um orcamento"), true);
+});
 
 test("lead é quem fala do serviço; valor sozinho não conta", () => {
   assert.equal(falaDoServico("oii\nqual o valor da progressiva?"), false);
