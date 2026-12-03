@@ -22,3 +22,18 @@ export const PROIBIDAS_CLIENTE =
 export function feriVoz(texto: string): boolean {
   return PROIBIDAS_CLIENTE.test(texto);
 }
+
+/** As palavras proibidas que aparecem no texto, como foram escritas (sem repetir). */
+export function palavrasProibidas(texto: string): string[] {
+  const global = new RegExp(PROIBIDAS_CLIENTE.source, "gi");
+  return [...new Set([...(texto ?? "").matchAll(global)].map((m) => m[0].toLowerCase()))];
+}
+
+/**
+ * Pedido para a Margot reescrever uma resposta que saiu com palavra proibida (caso de 01/12/2026: "a chegada que você
+ * sonhou" no WhatsApp). A regra já está no prompt, mas o modelo às vezes escapa: o código confere antes de enviar.
+ */
+export function pedidoDeVoz(texto: string): string {
+  const achadas = palavrasProibidas(texto).map((p) => `"${p}"`).join(", ");
+  return `[Aviso do sistema: a sua última mensagem ainda não foi enviada porque usa palavras que a marca não usa com clientes (${achadas}). Reescreva a mesma mensagem, com as mesmas informações, perguntas e valores, trocando essas palavras por fatos do serviço. Escreva só a mensagem para a pessoa. Não use ferramentas.]`;
+}

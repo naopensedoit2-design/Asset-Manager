@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { feriVoz, VOZ_CLIENTE } from "./voz.ts";
+import { feriVoz, palavrasProibidas, pedidoDeVoz, VOZ_CLIENTE } from "./voz.ts";
 
 test("a voz com clientes fixa saudação, emoji, valor com fatos, sem pressão e o pedido em destaque", () => {
   for (const trecho of [
@@ -38,4 +38,18 @@ test("palavras que a marca não usa com clientes", () => {
   ]) {
     assert.equal(feriVoz(bom), false, bom);
   }
+});
+
+test("resposta do modelo com palavra proibida: o código acha a palavra e pede para reescrever", () => {
+  const texto = "Perfeito, Ana. O *Carro da Noiva* é a chegada que você sonhou, num conversível clássico. Um dia Inesquecível!";
+  assert.deepEqual(palavrasProibidas(texto), ["sonhou", "inesquec"]);
+  const pedido = pedidoDeVoz(texto);
+  assert.match(pedido, /"sonhou"/);
+  assert.match(pedido, /Não use ferramentas/);
+  assert.match(pedido, /mesmas informações/);
+});
+
+test("resposta sem palavra proibida não pede reescrita", () => {
+  assert.deepEqual(palavrasProibidas("Olá, Ana. *Sábado, 13/02/2027* está livre na nossa agenda."), []);
+  assert.deepEqual(palavrasProibidas("Uma Sonhadora? não; 'sonhos' sim"), ["sonhos"]);
 });

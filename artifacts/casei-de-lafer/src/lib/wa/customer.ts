@@ -18,7 +18,8 @@ import {
 } from "@/lib/gestor/rules";
 import { ensurePublicToken } from "@/lib/documents/data";
 import { DATE_TOOL, ORDER_FIELDS } from "@/lib/margot/agent";
-import { runAgent, systemBlocks, type ToolDef } from "@/lib/margot/claude";
+import { reescrever, runAgent, systemBlocks, type ToolDef } from "@/lib/margot/claude";
+import { feriVoz, pedidoDeVoz } from "@/lib/margot/voz";
 import { appendOrderNote, checkDate, registerOrder, toolError } from "@/lib/margot/orders";
 import { buildSystemPrompt } from "@/lib/margot/prompt";
 import { overMonthlyLimit, recordUsage, type CallUsage } from "@/lib/margot/usage";
@@ -691,12 +692,21 @@ export async function respondToClient(contact: WaContact, pending: WaMessage[]):
       if (prometeRetornoDaEquipe(text) && !(await equipeCoberta(s))) await avisarPromessa(s, meaningful, text);
     }
 
+    // Voz da marca conferida antes de enviar (voz.ts): com palavra proibida ("sonhou", "inesquecível"), a Margot
+    // reescreve uma vez, sem ferramentas. Se a reescrita falhar ou insistir, vai o texto original (nunca o silêncio).
+    if (text && feriVoz(text)) {
+      console.warn(`[whatsapp] palavra fora da voz da marca ao contato ${s.contact.id}: pedindo reescrita`);
+      const novo = toWhatsApp(await reescrever({ system, tools: WA_TOOLS, usage: s.usage }, messages, text, pedidoDeVoz(text)));
+      if (novo && !feriVoz(novo)) text = novo;
+    }
+
     if (text) await sendText(s.contact, text, { author: "margot" });
     else {
       // O modelo terminou sem escrever nada: a pessoa não pode ficar sem retorno e o dono precisa saber.
-      console.warn(`[whatsapp] resposta vazia ao contato ${s.contact.id}`);
+      console.warn(`[whatsapp] resposta vazia ao contato ${s.contact.id}: ${result.vazio ?? "sem motivo"}`);
       await fallbackReply(s.contact);
-      await forwardToOwner(s.contact, meaningful, "a Margot não escreveu resposta desta vez");
+      const motivo = result.vazio ? `: ${truncate(result.vazio, 200)}` : "";
+      await forwardToOwner(s.contact, meaningful, `a Margot não escreveu resposta desta vez${motivo}`);
     }
   } catch (e) {
     console.error("[whatsapp] Margot", e);

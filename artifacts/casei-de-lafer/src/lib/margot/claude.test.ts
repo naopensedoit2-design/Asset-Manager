@@ -51,6 +51,7 @@ test("nada escrito em rodada nenhuma e nem no pedido de resposta: volta vazio e 
     const r = await run();
     assert.equal(r.text, "");
     assert.equal(r.exhausted, false);
+    assert.equal(r.vazio, "modelo parou por end_turn sem texto; última chance parou por end_turn");
   });
 });
 
@@ -118,7 +119,11 @@ test("pedido de resposta que falha na API: volta vazio, sem derrubar o atendimen
   const erro = console.error;
   console.error = () => {};
   try {
-    assert.equal((await run()).text, "");
+    const r = await run();
+    assert.equal(r.text, "");
+    // O motivo vai no aviso ao dono (o log da Vercel some em 1 h).
+    assert.match(r.vazio ?? "", /end_turn/);
+    assert.match(r.vazio ?? "", /falhou: Claude API 500/);
   } finally {
     console.error = erro;
     globalThis.fetch = realFetch;
@@ -166,4 +171,9 @@ test("stop depois da ferramenta: encerra sem chamar o modelo de novo", async () 
   } finally {
     globalThis.fetch = realFetch;
   }
+});
+
+test("comPedidoDeResposta aceita outro pedido (reescrita pela voz da marca)", () => {
+  const r = comPedidoDeResposta([{ role: "user", content: "oi" }, { role: "assistant", content: "texto" }], "[reescreva]");
+  assert.deepEqual(r[r.length - 1], { role: "user", content: "[reescreva]" });
 });
