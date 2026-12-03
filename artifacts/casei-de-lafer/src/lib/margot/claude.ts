@@ -116,6 +116,11 @@ export interface AgentResult {
   exhausted: boolean;
   /** true quando a resposta foi cortada pelo limite de tamanho (max_tokens). */
   truncated: boolean;
+  /**
+   * Quando o texto volta vazio: por quê (motivo de parada do modelo e, se houve, o erro da chamada de última chance).
+   * Vai no aviso ao dono, porque o log da Vercel do plano grátis some em 1 h (caso de 02/12/2026, sem diagnóstico).
+   */
+  vazio?: string;
 }
 
 function registrarUso(run: AgentRun, response: ClaudeResponse) {
@@ -129,19 +134,40 @@ function registrarUso(run: AgentRun, response: ClaudeResponse) {
   });
 }
 
-async function pedirResposta(run: AgentRun, messages: { role: string; content: unknown }[]): Promise<string> {
+type SemFerramentas = Pick<AgentRun, "system" | "tools" | "usage" | "maxTokens">;
+
+async function pedirResposta(
+  run: SemFerramentas,
+  messages: { role: string; content: unknown }[],
+  pedido = PEDIDO_DE_RESPOSTA,
+): Promise<{ text: string; motivo: string }> {
   try {
-    const response = await callClaude(run.system, run.tools, comPedidoDeResposta(messages), run.maxTokens ?? 800, { type: "none" });
-    registrarUso(run, response);
-    return response.content
+    const response = await callClaude(run.system, run.tools, comPedidoDeResposta(messages, pedido), run.maxTokens ?? 800, { type: "none" });
+    registrarUso(run as AgentRun, response);
+    const text = response.content
       .filter((b) => b.type === "text")
       .map((b) => (b as { text: string }).text)
       .join("\n")
       .trim();
+    return { text, motivo: `parou por ${response.stop_reason || "?"}` };
   } catch (e) {
     console.error("[margot] pedido de resposta falhou", e);
-    return "";
+    return { text: "", motivo: `falhou: ${String((e as Error)?.message ?? e).slice(0, 160)}` };
   }
+}
+
+/**
+ * Pede ao modelo que reescreva a última resposta, sem ferramentas (nada é registrado de novo). Usado quando a resposta
+ * fere a voz da marca (voz.ts). Volta vazio se a chamada falhar: quem chamou mantém o texto original.
+ */
+export async function reescrever(
+  run: SemFerramentas,
+  messages: { role: string; content: unknown }[],
+  resposta: string,
+  pedido: string,
+): Promise<string> {
+  const conversa = [...messages, { role: "assistant", content: resposta }];
+  return (await pedirResposta(run, conversa, pedido)).text;
 }
 
 /**
@@ -152,16 +178,19 @@ async function pedirResposta(run: AgentRun, messages: { role: string; content: u
 const PEDIDO_DE_RESPOSTA =
   "[Aviso do sistema: você terminou sem escrever a mensagem para a pessoa. Escreva agora só a mensagem para ela, em português, no seu tom de sempre, com base no que já foi feito nesta conversa. Se registrou ou atualizou um pedido, resuma o que ficou combinado e diga o próximo passo; se ainda falta um dado, peça-o. Não use ferramentas.]";
 
-export function comPedidoDeResposta(messages: { role: string; content: unknown }[]): { role: string; content: unknown }[] {
+export function comPedidoDeResposta(
+  messages: { role: string; content: unknown }[],
+  pedido = PEDIDO_DE_RESPOSTA,
+): { role: string; content: unknown }[] {
   const copia = [...messages];
   const ultima = copia[copia.length - 1];
   if (ultima && ultima.role === "user") {
     const conteudo = Array.isArray(ultima.content)
-      ? [...ultima.content, { type: "text", text: PEDIDO_DE_RESPOSTA }]
-      : `${String(ultima.content ?? "")}\n\n${PEDIDO_DE_RESPOSTA}`;
+      ? [...ultima.content, { type: "text", text: pedido }]
+      : `${String(ultima.content ?? "")}\n\n${pedido}`;
     copia[copia.length - 1] = { role: "user", content: conteudo };
   } else {
-    copia.push({ role: "user", content: PEDIDO_DE_RESPOSTA });
+    copia.push({ role: "user", content: pedido });
   }
   return copia;
 }
@@ -189,7 +218,8 @@ export async function runAgent(run: AgentRun): Promise<AgentResult> {
       // Nada escrito em rodada nenhuma: uma última chamada, sem ferramentas, pedindo só a mensagem para a pessoa.
       // Se ela também falhar, volta vazio e quem chamou usa o retorno automático (a pessoa nunca fica sem nada).
       const ultima = await pedirResposta(run, messages);
-      return { text: ultima, exhausted: false, truncated };
+      const vazio = ultima.text ? undefined : `modelo parou por ${response.stop_reason || "?"} sem texto; última chance ${ultima.motivo}`;
+      return { text: ultima.text, exhausted: false, truncated, ...(vazio ? { vazio } : {}) };
     }
     if (text) spoken = text;
     messages.push({ role: "assistant", content: response.content });
