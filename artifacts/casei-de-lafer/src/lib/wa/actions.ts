@@ -5,6 +5,7 @@
 import { prisma } from "@/lib/prisma";
 import * as gestor from "@/lib/gestor/service";
 import { deleteExpense, getExpense, payExpensePart, saveExpense } from "@/lib/gestor/finance-service";
+import type { PaymentPart } from "@/lib/gestor/expense-split";
 import { checkExpenseRemoval, planExpenseFix, type ExpenseChanges, type ExpenseSnapshot } from "@/lib/gestor/expense-fix";
 import { categoryLabel } from "@/lib/gestor/finance";
 import { formatBRL, formatCpf, formatDateBR, RuleError, STATUS_LABELS, TIMEZONE } from "@/lib/gestor/rules";
@@ -46,7 +47,8 @@ export type Action =
   // Excluir de vez um pedido repetido ou criado por engano (a regra está em gestor/exclusao.ts e roda de novo ao confirmar).
   | { tipo: "exclusao"; pedido: number; motivo?: string }
   // Abater parte de (ou quitar) uma conta a pagar. `saldoCents` é o saldo que o Leonardo viu na confirmação.
-  | { tipo: "abatimento"; conta: number; valorCents: number; saldoCents: number; data: string }
+  // `formas`: como saiu o dinheiro ("1.700 em dinheiro e 382 no Pix"), quando ele disse.
+  | { tipo: "abatimento"; conta: number; valorCents: number; saldoCents: number; data: string; formas?: PaymentPart[] }
   // Corrigir ou apagar despesa já lançada. `visto` é como ela estava no botão (regra em gestor/expense-fix.ts).
   | { tipo: "correcao_despesa"; conta: number; campos: ExpenseChanges; visto: ExpenseSnapshot }
   | { tipo: "exclusao_despesa"; conta: number; visto: ExpenseSnapshot };
@@ -433,7 +435,10 @@ async function saveContractData(a: Extract<Action, { tipo: "contrato" }>): Promi
 }
 
 async function payExpense(a: Extract<Action, { tipo: "abatimento" }>): Promise<string> {
-  const r = await payExpensePart({ id: a.conta, paidCents: a.valorCents, date: a.data, expectedCents: a.saldoCents }, "margot");
+  const r = await payExpensePart(
+    { id: a.conta, paidCents: a.valorCents, date: a.data, expectedCents: a.saldoCents, parts: Array.isArray(a.formas) ? a.formas : undefined },
+    "margot",
+  );
   if (r.kind === "total") {
     return `✅ Conta quitada: ${r.paid.description} · ${formatBRL(r.paid.amountCents)}. Já aparece em "Pagas" no Financeiro.`;
   }
