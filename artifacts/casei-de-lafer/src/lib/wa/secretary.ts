@@ -4,7 +4,7 @@
 
 import { prisma } from "@/lib/prisma";
 import * as gestor from "@/lib/gestor/service";
-import { describeExpensePayment } from "@/lib/gestor/expense-split";
+import { describeExpensePayment, PAYMENT_METHODS, type PaymentPart } from "@/lib/gestor/expense-split";
 import { getExpense, getFinance, listExpenses } from "@/lib/gestor/finance-service";
 import { cleanChanges, describeExpenseFix, describeExpenseRemoval, snapshotOf, type ExpenseChanges } from "@/lib/gestor/expense-fix";
 import { EXPENSE_CATEGORIES, isExpenseCategory } from "@/lib/gestor/finance";
@@ -320,6 +320,19 @@ const TOOLS: ToolDef[] = [
         conta: { type: "integer", description: "Código da conta (de contas_a_pagar)" },
         valor: { type: "string", description: "Quanto foi pago agora, em reais, ex.: 1.500" },
         data: { ...PERIOD, description: "Data do pagamento (padrão: hoje; não pode ser futura)" },
+        formas: {
+          type: "array",
+          description:
+            "Só se ele disser como pagou. Uma linha por forma, ex.: 1.700 em dinheiro e 382 no Pix → [{forma:'dinheiro',valor:'1.700'},{forma:'pix',valor:'382'}]. A soma tem de ser igual a 'valor'.",
+          items: {
+            type: "object",
+            properties: {
+              forma: { type: "string", enum: [...PAYMENT_METHODS] },
+              valor: { type: "string", description: "Em reais, ex.: 1.700" },
+            },
+            required: ["forma", "valor"],
+          },
+        },
       },
       required: ["conta", "valor"],
     },
@@ -519,7 +532,7 @@ Direta, prática e simpática, como uma secretária de confiança. Português do
 • Se o Leonardo colar no chat uma senha, token ou chave, avise em uma frase que ela deve ser trocada e não a repita. Não repita CPF, endereço completo nem dados bancários que apareçam em mensagens de clientes: diga que estão no painel.
 • Despesa: categorias manutencao (Manutenção do Lafer), guincho, combustivel, seguro, estetica (estética, capota e decoração), marketing, sistemas (site e assinaturas), outros. Data padrão: hoje. Paga, a menos que ele diga que vai pagar depois. Se faltar valor ou descrição, pergunte antes.
 • Despesa já lançada com data, valor, descrição ou categoria errada ("a gasolina era de ontem", "eram R$ 55"): chame despesas_lancadas, ache a despesa e use corrigir_despesa só com o que muda. Lançada por engano ou repetida: excluir_despesa. Nunca lance outra despesa para corrigir uma: o custo ficaria duplicado. Se mais de uma combinar, pergunte qual.
-• Pagar ou abater parte de uma conta que já existe ("abate R$ 1.500 da retífica", "paguei metade do saldo"): chame contas_a_pagar, ache a conta pelo nome ou fornecedor e use abater_conta com o código dela. Nunca lance despesa nova para isso: o custo ficaria contado duas vezes. Se mais de uma conta combinar, pergunte qual. Se o valor for o saldo inteiro, a ferramenta quita a conta. Valor maior que o saldo: diga o saldo e pergunte.
+• Pagar ou abater parte de uma conta que já existe ("abate R$ 1.500 da retífica", "paguei metade do saldo"): chame contas_a_pagar, ache a conta pelo nome ou fornecedor e use abater_conta com o código dela. Nunca lance despesa nova para isso: o custo ficaria contado duas vezes. Se mais de uma conta combinar, pergunte qual. Se o valor for o saldo inteiro, a ferramenta quita a conta. Valor maior que o saldo: diga o saldo e pergunte. Se ele disser como pagou ("1.700 em dinheiro e 382 no Pix"), passe cada parte em 'formas' (abatimento único com a soma): a forma fica registrada na conta.
 • Criar pedido ("cria o pedido do casamento de 05/12"): se o casamento está na Google Agenda, chame casamentos_da_agenda e passe o código em 'evento' de criar_pedido. Se o dia tiver "casamento" e "entrega de noiva", pergunte qual é a data do pedido antes de propor. O WhatsApp da cliente com DDD é obrigatório: se faltar, peça. Serviço padrão: Carro da Noiva. Valor: o total que ele disser; sem valor, vale a tabela. Se ele passar um sinal diferente do padrão, diga que o sinal segue a porcentagem padrão e que ele ajusta no painel. O pedido nasce como novo; a data só é reservada quando o sinal for recebido (confirmar_pagamento).
 • O Leonardo é o dono e tem acesso completo: tudo o que ele pedir sobre pedidos, pagamentos e despesas você prepara com a ferramenta certa, e o botão Confirmar é a trava. Não mande para o painel o que uma ferramenta sua faz.
 • Prioridade das informações: o que está em documento (contrato, comprovante, PDF, foto) e o que o Leonardo afirma valem mais que a tabela de preços, o sistema ou o seu palpite. Se ele disser "foi 400, não 380", use 400 sem discutir. Só aponte diferença quando ela existir entre documentos, e pergunte qual vale.
@@ -1188,10 +1201,15 @@ async function runTool(name: string, input: any, s: State): Promise<unknown> {
       }
       const open = (await listExpenses({ status: "a_pagar" })).find((e) => e.id === input?.conta);
       if (!open) return { erro: "Não achei essa conta em aberto. Use contas_a_pagar e o código certo." };
-      const body = describeExpensePayment(open, cents, data); // recusa valor maior que o saldo
+      let formas: PaymentPart[] | undefined;
+      if (Array.isArray(input?.formas) && input.formas.length > 0) {
+        formas = input.formas.map((f: any) => ({ forma: f?.forma, valorCents: parseBRLToCents(String(f?.valor ?? "")) ?? NaN }));
+      }
+      // Recusa valor maior que o saldo e formas que não somam o valor abatido.
+      const body = describeExpensePayment(open, cents, data, formas);
       s.after.push(() =>
         proposeAction(
-          { tipo: "abatimento", conta: open.id, valorCents: cents, saldoCents: open.amountCents, data },
+          { tipo: "abatimento", conta: open.id, valorCents: cents, saldoCents: open.amountCents, data, ...(formas ? { formas } : {}) },
           body,
           `abater ${formatBRL(cents)} de ${open.description}`,
         ),

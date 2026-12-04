@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appendNote, describeExpensePayment, planExpensePayment, type OpenExpense } from "./expense-split.ts";
+import { appendNote, describeExpensePayment, describePaymentParts, planExpensePayment, type OpenExpense } from "./expense-split.ts";
 import { formatBRL } from "./rules.ts";
 
 // A conta que motivou o recurso: saldo da retífica, R$ 6.582,00, e um pedido de abater R$ 1.500,00.
@@ -83,4 +83,36 @@ test("texto da confirmação: parcial e total", () => {
 test("texto da confirmação sem fornecedor não deixa parênteses vazios", () => {
   const text = describeExpensePayment({ ...retifica, supplier: "" }, 100_000, "2026-10-29");
   assert.ok(!text.includes("()"));
+});
+
+// Áudio de 03/12/2026: "1.700 em dinheiro e 382 no Pix, totalizando 2.082". A forma não pode se perder.
+const dinheiroEPix = [
+  { forma: "dinheiro" as const, valorCents: 170_000 },
+  { forma: "pix" as const, valorCents: 38_200 },
+];
+
+test("formas de pagamento: o texto junta as partes e a soma tem de bater", () => {
+  assert.equal(describePaymentParts(dinheiroEPix, 208_200), `${formatBRL(170_000)} em dinheiro + ${formatBRL(38_200)} no Pix`);
+  assert.equal(describePaymentParts(undefined, 208_200), "");
+  assert.equal(describePaymentParts([], 208_200), "");
+  assert.throws(() => describePaymentParts(dinheiroEPix, 200_000), { code: "formas_nao_batem" });
+  assert.throws(() => describePaymentParts([{ forma: "cheque" as any, valorCents: 208_200 }], 208_200), { code: "forma_invalida" });
+  assert.throws(() => describePaymentParts([{ forma: "pix", valorCents: NaN }], 208_200), { code: "valor_invalido" });
+});
+
+test("abatimento com formas: fica anotado na conta em aberto, na parte paga e no botão", () => {
+  const plan = planExpensePayment(retifica, 208_200, "2026-12-03", 658_200, dinheiroEPix);
+  assert.equal(plan.kind, "parcial");
+  if (plan.kind !== "parcial") return;
+  assert.ok(plan.openNotes.includes("Forma: R$"));
+  assert.ok(plan.paidNotes.includes("em dinheiro + "));
+  const text = describeExpensePayment(retifica, 208_200, "2026-12-03", dinheiroEPix);
+  assert.ok(text.includes(`Forma: ${formatBRL(170_000)} em dinheiro + ${formatBRL(38_200)} no Pix`));
+  const total = planExpensePayment({ ...retifica, amountCents: 208_200 }, 208_200, "2026-12-03", undefined, dinheiroEPix);
+  assert.ok(total.openNotes.includes("no Pix"));
+});
+
+test("abatimento sem formas continua igual", () => {
+  const text = describeExpensePayment(retifica, 150_000, "2026-10-29");
+  assert.ok(!text.includes("Forma:"));
 });

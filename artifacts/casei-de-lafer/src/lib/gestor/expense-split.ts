@@ -22,6 +22,44 @@ export interface OpenExpense {
   supplier?: string;
 }
 
+/** Como uma parte do pagamento saiu ("1.700 em dinheiro e 382 no Pix"). */
+export const PAYMENT_METHODS = ["dinheiro", "pix", "cartao", "transferencia", "boleto", "outro"] as const;
+export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
+export interface PaymentPart {
+  forma: PaymentMethod;
+  valorCents: number;
+}
+
+const METHOD_TEXT: Record<PaymentMethod, string> = {
+  dinheiro: "em dinheiro",
+  pix: "no Pix",
+  cartao: "no cartão",
+  transferencia: "por transferência",
+  boleto: "no boleto",
+  outro: "de outra forma",
+};
+
+/**
+ * Confere as formas de pagamento ditas pelo Leonardo e devolve o texto para as observações
+ * ("R$ 1.700,00 em dinheiro + R$ 382,00 no Pix"). A soma tem de bater com o valor abatido:
+ * se não bater, foi erro de entendimento e é melhor perguntar do que gravar errado.
+ */
+export function describePaymentParts(parts: PaymentPart[] | undefined, totalCents: number): string {
+  if (!parts || parts.length === 0) return "";
+  for (const p of parts) {
+    if (!PAYMENT_METHODS.includes(p.forma)) throw new RuleError("forma_invalida", "Forma de pagamento desconhecida.");
+    if (!Number.isInteger(p.valorCents) || p.valorCents <= 0) throw new RuleError("valor_invalido", "Cada parte precisa de um valor maior que zero.");
+  }
+  const sum = parts.reduce((acc, p) => acc + p.valorCents, 0);
+  if (sum !== totalCents) {
+    throw new RuleError(
+      "formas_nao_batem",
+      `As partes somam ${formatBRL(sum)}, mas o valor abatido é ${formatBRL(totalCents)}. Confira os valores com ele.`,
+    );
+  }
+  return parts.map((p) => `${formatBRL(p.valorCents)} ${METHOD_TEXT[p.forma]}`).join(" + ");
+}
+
 export type ExpensePayment =
   | { kind: "total"; openNotes: string }
   | { kind: "parcial"; remainingCents: number; openNotes: string; paidDescription: string; paidNotes: string };
@@ -42,6 +80,7 @@ export function planExpensePayment(
   paidCents: number,
   payDate: string,
   expectedCents?: number,
+  parts?: PaymentPart[],
 ): ExpensePayment {
   if (e.status !== "a_pagar") throw new RuleError("ja_paga", "Essa conta já está paga.");
   if (!Number.isInteger(paidCents) || paidCents <= 0) throw new RuleError("valor_invalido", "Informe um valor maior que zero.");
@@ -52,33 +91,38 @@ export function planExpensePayment(
     throw new RuleError("valor_maior", `O valor é maior que o saldo da conta (${formatBRL(e.amountCents)}).`);
   }
   const when = formatDateBR(payDate);
+  const how = describePaymentParts(parts, paidCents);
+  const howNote = how ? ` Forma: ${how}.` : "";
 
   if (paidCents === e.amountCents) {
-    return { kind: "total", openNotes: appendNote(e.notes, `Quitada em ${when} pelo WhatsApp (Margot).`) };
+    return { kind: "total", openNotes: appendNote(e.notes, `Quitada em ${when} pelo WhatsApp (Margot).${howNote}`) };
   }
   return {
     kind: "parcial",
     remainingCents: e.amountCents - paidCents,
-    openNotes: appendNote(e.notes, `Abatidos ${formatBRL(paidCents)} em ${when} (o saldo era ${formatBRL(e.amountCents)}).`),
+    openNotes: appendNote(e.notes, `Abatidos ${formatBRL(paidCents)} em ${when} (o saldo era ${formatBRL(e.amountCents)}).${howNote}`),
     paidDescription: `${e.description.slice(0, DESCRIPTION_MAX - SUFFIX.length)}${SUFFIX}`,
     paidNotes: appendNote(
       "",
-      `Parte de "${e.description}" (antes ${formatBRL(e.amountCents)}), abatida pelo WhatsApp (Margot). O restante ficou na conta em aberto.`,
+      `Parte de "${e.description}" (antes ${formatBRL(e.amountCents)}), abatida pelo WhatsApp (Margot). O restante ficou na conta em aberto.${howNote}`,
     ),
   };
 }
 
 /** Texto da confirmação que o Leonardo recebe antes de abater (WhatsApp: *negrito*). */
-export function describeExpensePayment(e: OpenExpense, paidCents: number, payDate: string): string {
-  const plan = planExpensePayment(e, paidCents, payDate);
+export function describeExpensePayment(e: OpenExpense, paidCents: number, payDate: string, parts?: PaymentPart[]): string {
+  const plan = planExpensePayment(e, paidCents, payDate, undefined, parts);
+  const how = describePaymentParts(parts, paidCents);
+  const howLine = how ? [`Forma: ${how}`] : [];
   const who = e.supplier ? ` (${e.supplier})` : "";
   const when = formatDateBR(payDate);
   if (plan.kind === "total") {
-    return [`Quitar a conta *${e.description}*${who}`, `Valor: ${formatBRL(e.amountCents)}`, `Pago em ${when}.`].join("\n");
+    return [`Quitar a conta *${e.description}*${who}`, `Valor: ${formatBRL(e.amountCents)}`, ...howLine, `Pago em ${when}.`].join("\n");
   }
   return [
     `Abater *${formatBRL(paidCents)}* da conta *${e.description}*${who}`,
     `Saldo: ${formatBRL(e.amountCents)} → fica ${formatBRL(plan.remainingCents)} em aberto`,
+    ...howLine,
     `Pago em ${when}. O custo total não muda.`,
   ].join("\n");
 }

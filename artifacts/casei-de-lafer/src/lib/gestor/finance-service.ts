@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { computeFinance, isExpenseCategory, categoryLabel } from "./finance";
-import { planExpensePayment } from "./expense-split";
+import { planExpensePayment, type PaymentPart } from "./expense-split";
 import { dateToISO, isDateString, RuleError, todayISO } from "./rules";
 
 const toDbDate = (d: string) => new Date(`${d}T00:00:00Z`);
@@ -178,7 +178,7 @@ export async function saveExpense(input: Record<string, any>, actor: "admin" | "
  * (custo do carro) e leva a data do pagamento em `paidAt` (caixa).
  */
 export async function payExpensePart(
-  input: { id: number; paidCents: number; date: string; expectedCents?: number },
+  input: { id: number; paidCents: number; date: string; expectedCents?: number; parts?: PaymentPart[] },
   actor: "admin" | "margot" = "admin",
 ) {
   const date = requireDate(input.date, "a data do pagamento");
@@ -190,6 +190,7 @@ export async function payExpensePart(
       input.paidCents,
       date,
       input.expectedCents,
+      input.parts,
     );
     if (plan.kind === "total") {
       const paid = await tx.expense.update({
