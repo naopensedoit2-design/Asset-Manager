@@ -864,7 +864,14 @@ async function runTool(name: string, input: any, s: State): Promise<unknown> {
         pago,
         vencimento: !pago && isDateString(input?.vencimento) ? input.vencimento : null,
         pedido: Number.isInteger(input?.pedido) ? input.pedido : null,
+        pedidoNome: undefined as string | undefined,
       };
+      if (despesa.pedido) {
+        // Confere o pedido antes do botão: número errado ligaria o gasto a nada (ou ao casamento errado).
+        const o = await gestor.getOrder(despesa.pedido).catch(() => null);
+        if (!o) return { erro: `Não achei o pedido #${despesa.pedido}. Confira o número com buscar_pedidos ou lance sem pedido.` };
+        despesa.pedidoNome = o.client.name;
+      }
       const body = describeExpense(despesa);
       s.after.push(() => proposeAction({ tipo: "despesa", despesa }, body, `lançar despesa ${descricao} de ${formatBRL(cents)}`));
       return { aguardando_confirmacao: true, resumo: body };

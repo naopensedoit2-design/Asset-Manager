@@ -13,6 +13,7 @@ import { ensurePublicToken } from "@/lib/documents/data";
 import { appendOrderNote } from "@/lib/margot/orders";
 import { itensDoOrcamento, lerPedido, type Edicao, type PedidoNovo, type Recebimento } from "./pedido";
 import { phoneVariants } from "./phone";
+import { describeExpense, expenseSavedText, type DespesaNova } from "./despesa";
 import { buttonsMessage, type Header } from "./client";
 import { notifyOwner } from "./notify";
 import { botaoRepetido, JANELA_REPETIDA_MS } from "./repetida";
@@ -24,16 +25,7 @@ export type Action =
   | { tipo: "pagamento"; pedido: number; pagamento: "sinal" | "saldo"; comprovante?: number | null }
   | {
       tipo: "despesa";
-      despesa: {
-        data: string;
-        descricao: string;
-        categoria: string;
-        fornecedor: string;
-        valorCents: number;
-        pago: boolean;
-        vencimento: string | null;
-        pedido: number | null;
-      };
+      despesa: DespesaNova;
     }
   | { tipo: "mensagem"; contato: number; texto: string }
   | { tipo: "pedido"; pedido: PedidoNovo }
@@ -272,9 +264,7 @@ async function createExpense(d: Extract<Action, { tipo: "despesa" }>["despesa"])
     },
     "margot",
   );
-  return `✅ Despesa lançada: ${e.description} · ${formatBRL(e.amountCents)} · ${categoryLabel(e.category)}${
-    e.status === "a_pagar" ? ` · a pagar${e.dueDate ? ` até ${formatDateBR(e.dueDate)}` : ""}` : " · paga"
-  }. Já aparece no Financeiro.`;
+  return expenseSavedText(e);
 }
 
 async function createOrderFromChat(p: PedidoNovo): Promise<string> {
@@ -474,11 +464,4 @@ async function messageClient(contactId: number, text: string): Promise<string> {
 
 // ─── Descrições para a confirmação ───────────────────────────
 
-export function describeExpense(d: Extract<Action, { tipo: "despesa" }>["despesa"]): string {
-  return [
-    `Lançar despesa: *${d.descricao}*`,
-    `Valor: ${formatBRL(d.valorCents)}`,
-    `Categoria: ${categoryLabel(d.categoria)}${d.fornecedor ? ` · ${d.fornecedor}` : ""}`,
-    `Data: ${formatDateBR(d.data)} · ${d.pago ? "já paga" : `a pagar${d.vencimento ? ` até ${formatDateBR(d.vencimento)}` : ""}`}`,
-  ].join("\n");
-}
+export { describeExpense };
