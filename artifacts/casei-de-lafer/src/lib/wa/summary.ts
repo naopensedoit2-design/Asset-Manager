@@ -13,6 +13,7 @@ import { AVISO_PREFIX } from "./aviso";
 import { conversasLinha, resumoParte, SILENT_TYPES } from "./resumo";
 import { avisoDeOrcamento, horaCurta, situacao } from "./situacao";
 import { marcasDeEspera } from "./situacao-service";
+import { idsLembrados, PLACAS_PREFIX, placasLinha, placasParaLembrar, placasParte } from "./placas";
 
 export async function dailySummary(now = new Date()) {
   const today = todayISO(now);
@@ -84,11 +85,19 @@ export async function dailySummary(now = new Date()) {
   const todays = d.upcoming.filter((o) => o.eventDate === today);
   const tomorrows = d.upcoming.filter((o) => o.eventDate === tomorrow);
   const alerts = d.alerts.filter((a) => a.type !== "evento_proximo").slice(0, 6);
+  // Placas do carro: 6 dias antes de cada evento reservado ou confirmado, uma vez por pedido (placas.ts).
+  const placasMarcadas = await prisma.setting.findMany({ where: { key: { startsWith: PLACAS_PREFIX } }, select: { key: true } });
+  const placas = placasParaLembrar(
+    d.upcoming.map((o) => ({ id: o.id, status: o.status, eventDate: o.eventDate, nome: o.client.name })),
+    today,
+    idsLembrados(placasMarcadas.map((m) => m.key)),
+  );
 
   const weekday = new Intl.DateTimeFormat("pt-BR", { weekday: "long", timeZone: TIMEZONE }).format(now);
   const lines = [`☀️ *Bom dia, Leonardo!* ${weekday}, ${formatDateBR(today)}.`];
   if (todays.length) lines.push(`\n*Hoje:* ${todays.map(describe).join("; ")}`);
   if (tomorrows.length) lines.push(`*Amanhã:* ${tomorrows.map(describe).join("; ")}`);
+  if (placas.length) lines.push(`\n${placasLinha(placas)}`);
   if (alerts.length) lines.push(`\n*Atenção*\n${alerts.map((a) => `• ${a.title}`).join("\n")}`);
   // "Esperando" conta também quem espera a nossa equipe: a Margot respondeu, mas a resposta de verdade é nossa.
   const waitingToday = waiting.filter((c) => (espera(c) || teamIds.has(c.id)) && c.lastInboundAt && c.lastInboundAt >= since).length;
@@ -114,6 +123,7 @@ export async function dailySummary(now = new Date()) {
   const parts = [
     todays.length ? `hoje ${todays.map((o) => o.client.name).join(" e ")}` : "",
     tomorrows.length ? `amanhã ${tomorrows.map((o) => o.client.name).join(" e ")}` : "",
+    placasParte(placas),
     alerts.length ? `${alerts.length} alerta${alerts.length > 1 ? "s" : ""}` : "",
     teamOwes.length ? `${teamOwes.length} esperando a nossa equipe` : "",
     unanswered.length ? `${unanswered.length} conversa${unanswered.length > 1 ? "s" : ""} esperando` : "",
@@ -124,7 +134,7 @@ export async function dailySummary(now = new Date()) {
   ].filter(Boolean);
 
   if (!parts.length) lines.push("\n✅ Nada pendente hoje.");
-  return { text: lines.join("\n"), line: resumoParte(parts), worthSending: true };
+  return { text: lines.join("\n"), line: resumoParte(parts), worthSending: true, placas: placas.map((p) => p.id) };
 }
 
 /** Chamado pela rotina diária. Não manda nada se o WhatsApp ou o número do dono não estiverem configurados. */
@@ -141,5 +151,16 @@ export async function sendDailySummary(now = new Date()) {
     kind: "resumo_diario",
     build: site ? () => linkButtonMessage(s.text, "Abrir o painel", `${site}/admin/hoje`) : undefined,
   });
-  return { enviado: r.result === "enviado" || r.result === "modelo", como: r.result };
+  const enviado = r.result === "enviado" || r.result === "modelo";
+  // Lembrete das placas saiu (completo, pelo modelo ou na fila até o dono responder): não repete amanhã.
+  // Se falhou, o próximo resumo tenta de novo enquanto faltarem 2 dias ou mais.
+  if (s.placas.length && (enviado || r.result === "fila")) {
+    const value = new Date().toISOString();
+    await Promise.all(
+      s.placas.map((id) =>
+        prisma.setting.upsert({ where: { key: `${PLACAS_PREFIX}${id}` }, create: { key: `${PLACAS_PREFIX}${id}`, value }, update: { value } }),
+      ),
+    ).catch((e) => console.error("[resumo] marca das placas", e));
+  }
+  return { enviado, como: r.result };
 }
