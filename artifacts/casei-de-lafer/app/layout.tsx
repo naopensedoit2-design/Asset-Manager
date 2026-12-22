@@ -2,24 +2,25 @@ import type { Metadata } from "next";
 import Estatisticas from "@/components/Estatisticas";
 import "./globals.css";
 import Providers from "./providers";
+import { PAGINA } from "@/lib/landing/textos";
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://www.eucaseidelafer.com"),
-  title: "Casei de Lafer — Carro Clássico para Casamentos na Serra Gaúcha",
-  description:
-    "Alugue o clássico MP Lafer conversível para o seu casamento na Serra Gaúcha. Chegada da noiva, ensaios fotográficos e fuga dos noivos.",
+  // Endereço oficial de cada página: a cópia em .vercel.app não concorre com ela no Google.
+  alternates: { canonical: "./" },
+  title: PAGINA.titulo,
+  description: PAGINA.descricao,
   robots: "index, follow",
   openGraph: {
-    title: "Casei de Lafer — Carro Clássico para Casamentos",
-    description:
-      "MP Lafer conversível para casamentos na Serra Gaúcha. Uma experiência única e inesquecível.",
+    title: PAGINA.titulo,
+    description: PAGINA.descricao,
     type: "website",
     images: [{ url: "/hero-desktop.jpg" }],
   },
   twitter: {
     card: "summary_large_image",
-    title: "Casei de Lafer — Carro Clássico para Casamentos",
-    description: "MP Lafer conversível para casamentos na Serra Gaúcha.",
+    title: PAGINA.titulo,
+    description: PAGINA.descricao,
   },
 };
 

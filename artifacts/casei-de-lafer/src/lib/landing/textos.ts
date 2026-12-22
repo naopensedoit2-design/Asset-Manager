@@ -19,7 +19,7 @@ export const LINK_CHAT = "Prefere o chat? Monte o orçamento com a Margot, nossa
 
 export const PAGINA = {
   titulo: "Eu Casei de Lafer · Carro de noiva MP Lafer 1980 na Serra Gaúcha",
-  descricao: "Carro de noiva MP Lafer 1980 conversível, na Serra Gaúcha. Veja se a sua data está livre.",
+  descricao: "Carro de noiva MP Lafer 1980 conversível para casamentos em Gramado, Canela e na Serra Gaúcha. Veja se a sua data está livre.",
 };
 
 export const CAPA = {
@@ -212,7 +212,7 @@ export function perguntas(r: RegrasPublicas, ensaio: string | null): { pergunta:
   return [
     {
       pergunta: "Quais cidades vocês atendem?",
-      resposta: "A Serra Gaúcha. Fora dela, a nossa equipe avalia caso a caso e confirma o valor.",
+      resposta: "A Serra Gaúcha, com cidades como Gramado, Canela, Bento Gonçalves e Caxias do Sul. Fora dela, a nossa equipe avalia caso a caso e confirma o valor.",
     },
     {
       pergunta: "Como funciona o ensaio pré-wedding?",

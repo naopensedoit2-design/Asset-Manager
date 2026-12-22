@@ -8,6 +8,7 @@ import Pratica from "@/components/landing/Pratica";
 import { fontesDaLanding } from "@/components/landing/fontes";
 import { curar, type FotoDaPagina } from "@/lib/landing/curadoria";
 import { getDadosLanding } from "@/lib/landing/dados";
+import { fichaGoogleJson } from "@/lib/landing/ficha-google";
 import { WHATSAPP_HREF } from "@/lib/landing/links";
 import { reais } from "@/lib/landing/reais";
 import { servicosPublicos } from "@/lib/landing/servicos";
@@ -57,6 +58,7 @@ export default async function Page() {
   return (
     <div className={`lafer ${fontesDaLanding}`}>
       <script dangerouslySetInnerHTML={{ __html: ANTES_DE_PINTAR }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: fichaGoogleJson(publicos) }} />
       <main>
         <Capa
           fotos={fotosDaCapa}
