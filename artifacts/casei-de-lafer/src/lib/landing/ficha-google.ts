@@ -2,9 +2,14 @@
 // página já mostra: serviços, valor-base de Regras e a região. Endereço e cidade-base nunca entram aqui.
 
 import type { ServicoPublico } from "./servicos.ts";
-import { INSTAGRAM, MARCA, PAGINA, REGIAO } from "./textos.ts";
+import { CIDADES, INSTAGRAM, MARCA, PAGINA } from "./textos.ts";
 
 const SITE = "https://www.eucaseidelafer.com";
+
+const AREA = CIDADES.flatMap((r) => [
+  { "@type": "AdministrativeArea", name: `${r.regiao}, RS` },
+  ...r.cidades.map((c) => ({ "@type": "City", name: `${c}, RS` })),
+]);
 
 export function fichaGoogle(servicos: readonly ServicoPublico[]) {
   return {
@@ -23,7 +28,7 @@ export function fichaGoogle(servicos: readonly ServicoPublico[]) {
         "@type": "Service",
         name: s.nome,
         provider: { "@id": `${SITE}/#empresa` },
-        areaServed: { "@type": "AdministrativeArea", name: `${REGIAO}, RS` },
+        areaServed: AREA,
         ...(s.aPartirDeCents === null
           ? {}
           : {
