@@ -71,7 +71,8 @@ export async function sendFollowUps(now = new Date()): Promise<{ enviados: numbe
     );
     if (!ok) continue;
     const name = c.name || (await contactLabel(c));
-    const sent = await sendText(c, textoLembrete(name.startsWith("+") ? "" : name, last?.text ?? ""), { author: "margot", kind: "lembrete" });
+    const anteriores = c.messages.slice(1).filter((x) => x.direction === "out" && x.author !== "sistema").map((x) => x.text);
+    const sent = await sendText(c, textoLembrete(name.startsWith("+") ? "" : name, last?.text ?? "", anteriores), { author: "margot", kind: "lembrete" });
     if (sent.ok) enviados++;
   }
   await cobrarEquipe(now).catch((e) => console.error("[whatsapp] lembrete ao dono", e));

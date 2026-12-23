@@ -72,11 +72,13 @@ export function pedidosEmDestaque(texto: string): string[] {
 /**
  * Lembrete para quem parou de responder. Retoma o que ficou pedido (em negrito, como na conversa) em vez de oferecer
  * "outra data" ou "a proposta" sem contexto (caso de 01/12/2026: a data estava livre e a proposta dependia da equipe).
+ * O nome do casal, e o que já tinha sido pedido em mensagem anterior, não voltam no lembrete: seria insistir (12/2026).
  */
-export function textoLembrete(nome: string, ultimaNossa = ""): string {
+export function textoLembrete(nome: string, ultimaNossa = "", anteriores: string[] = []): string {
   const first = nome.trim().split(/\s|&/)[0];
   const ola = `Olá${first ? `, ${first}` : ""}.`;
-  const pedidos = pedidosEmDestaque(ultimaNossa);
+  const jaPedidos = new Set(anteriores.flatMap(pedidosEmDestaque).map(plain));
+  const pedidos = pedidosEmDestaque(ultimaNossa).filter((p) => !/\bnomes?\b/i.test(p) && !jaPedidos.has(plain(p)));
   if (pedidos.length) {
     const lista = pedidos.map((p) => `*${p.charAt(0).toLowerCase()}${p.slice(1)}*`).join(" e ");
     return `${ola} Para seguirmos com a sua proposta, só preciso saber ${lista}. Assim que puder, é só me contar por aqui.`;

@@ -30,6 +30,8 @@ import { attachMedia, mediaBlocks, visibleMedia } from "./media";
 import { toWhatsApp, truncate } from "./format";
 import { buildHistory } from "./history";
 import { AVISO_PREFIX, deveAvisar, lerUltimoAviso } from "./aviso";
+import { avisoNomePedido, listaDeNomes, momentoDoContato, pedeNome, procuraDonaAntiga, soCumprimento } from "./contato";
+import { afirmaDataLivre, DATA_TEXTO_SEGURO, LEMBRETE_DATA } from "./data-livre";
 import { ENGANO_TEXTO, enganoObvio } from "./engano";
 import { CAMPOS_FICHA, falaDeDistancia, faltandoNaFicha, instrucaoFaltando, linhasFicha, type Ficha } from "./ficha";
 import { notifyOwner } from "./notify";
@@ -135,6 +137,10 @@ interface State {
   engano?: boolean;
   /** Algum aviso ao dono saiu nesta resposta (pedido novo, reserva, comprovante, encaminhar_para_equipe). */
   avisou?: boolean;
+  /** A agenda disse "livre" nesta resposta (verificar_data ou pedido registrado). */
+  dataLivre?: boolean;
+  /** Quantas mensagens nossas já pediram o nome do casal (contato.ts). */
+  nomePedido: number;
 }
 
 // ─── Contexto da conversa ────────────────────────────────────
@@ -170,13 +176,12 @@ async function describeOrder(orderId: number): Promise<string> {
   return lines.join("\n");
 }
 
-async function conversationContext(s: State, firstContact: boolean): Promise<string> {
+async function conversationContext(s: State, momento: string): Promise<string> {
   const lines = [
-    `Nome no perfil do WhatsApp: ${s.contact.name || "(sem nome)"} (pode ser apelido; confirme o nome do casal antes de registrar).`,
-    firstContact
-      ? "Primeiro contato: sim. Siga o passo 1: saudação, apresentação, site e a primeira pergunta."
-      : "Primeiro contato: não. Vocês já conversaram; não se apresente de novo.",
+    `Nome no perfil do WhatsApp: ${s.contact.name || "(sem nome)"} (pode ser apelido; pergunte o nome do casal uma vez antes de registrar).`,
+    momento,
   ];
+  if (!s.orderId) lines.push(avisoNomePedido(s.nomePedido, s.contact.name));
   if (s.orderId) lines.push(await describeOrder(s.orderId));
   if (s.previous) lines.push(s.previous);
   return lines.filter(Boolean).join("\n");
@@ -200,7 +205,11 @@ const adminLink = (path: string) => `${gestor.siteUrl()}/admin/${path}`;
 
 async function runTool(name: string, input: any, s: State): Promise<unknown> {
   try {
-    if (name === "verificar_data") return await checkDate(input?.data);
+    if (name === "verificar_data") {
+      const r = await checkDate(input?.data);
+      if (r.status === "livre") s.dataLivre = true;
+      return r;
+    }
 
     if (name === "registrar_pedido") {
       if (s.orderId) {
@@ -219,6 +228,7 @@ async function runTool(name: string, input: any, s: State): Promise<unknown> {
         defaultSource: "outro",
       });
       if ("erro" in r) return r;
+      s.dataLivre = true;
       await linkContact(s, r.orderId);
       const token = await ensurePublicToken(r.orderId);
       const site = gestor.siteUrl();
@@ -379,6 +389,10 @@ async function runTool(name: string, input: any, s: State): Promise<unknown> {
         const ficha: Ficha = {};
         for (const { campo } of CAMPOS_FICHA) ficha[campo] = typeof input?.[campo] === "string" ? input[campo] : "";
         ficha.cidade = typeof input?.cidade === "string" ? input.cidade : "";
+        // Já pedimos o nome e ele não veio: o orçamento segue com o nome do perfil, em vez de insistir (12/2026).
+        if (s.nomePedido > 0 && faltandoNaFicha(ficha).some((f) => f.campo === "nome_casal")) {
+          ficha.nome_casal = `${s.contact.name || "Cliente do WhatsApp"} (nome do casal a confirmar)`;
+        }
         const faltam = faltandoNaFicha(ficha);
         if (faltam.length) return { ok: false, aviso_enviado: false, instrucao: instrucaoFaltando(faltam) };
         orcamento = { ficha, linhas: linhasFicha(ficha), obs: motivo };
@@ -606,9 +620,19 @@ export async function respondToClient(contact: WaContact, pending: WaMessage[]):
   });
   rows.reverse();
   const firstContact = !rows.some((r) => r.direction === "out" && r.status !== "falhou" && (r.author === "margot" || r.author === "leonardo"));
-  // Engano óbvio no primeiro contato (assunto de salão, nada de casamento): mensagem padrão sem chamar a IA (engano.ts).
-  const inbound = rows.filter((r) => r.direction === "in").map((r) => r.text ?? "");
-  if (firstContact && !contact.orderId && !contact.clientId && enganoObvio(inbound)) {
+  // Mídia sem texto entra como "[tipo]": assim uma foto sozinha não passa por cumprimento.
+  const recebidas = rows.filter((r) => r.direction === "in" && !["reaction", "sticker", "unsupported"].includes(r.type));
+  const fala = (r: (typeof rows)[number]) => r.text?.trim() || `[${r.type}]`;
+  const agora = new Set(pending.map((m) => m.id));
+  const inbound = recebidas.map(fala);
+  const soCumprimentoAntes = soCumprimento(recebidas.filter((r) => !agora.has(r.id)).map(fala));
+  const soCumprimentoAgora = soCumprimento(firstContact ? inbound : recebidas.filter((r) => agora.has(r.id)).map(fala));
+  // Engano óbvio no começo da conversa (assunto de salão, ou alguém procurando quem usava este número antes, e nada de
+  // casamento): mensagem padrão sem chamar a IA (engano.ts, contato.ts). A conversa sai da conta de leads do resumo.
+  const comeco = (firstContact || soCumprimentoAntes) && !contact.orderId && !contact.clientId;
+  const veioDeAnuncio = Boolean(contact.adSourceId || contact.adClickId || contact.adAt);
+  const donaAntiga = !veioDeAnuncio && procuraDonaAntiga(inbound, listaDeNomes(settings.nomesAntigos));
+  if (comeco && (enganoObvio(inbound) || donaAntiga)) {
     await prisma.waContact.update({ where: { id: contact.id }, data: { ignoredAt: new Date(), ignoredReason: "engano", unread: 0 } });
     await sendText(contact, ENGANO_TEXTO, { author: "margot", kind: "engano" });
     return;
@@ -634,6 +658,7 @@ export async function respondToClient(contact: WaContact, pending: WaMessage[]):
     settings,
     media: pending.filter((m) => (m.type === "image" || m.type === "document") && m.mediaId),
     usage: [],
+    nomePedido: rows.filter((r) => r.direction === "out" && r.author === "margot" && r.status !== "falhou" && pedeNome(r.text ?? "")).length,
   };
   const services = await gestor.listServices({ activeOnly: true });
   const now = new Date();
@@ -645,7 +670,7 @@ export async function respondToClient(contact: WaContact, pending: WaMessage[]):
     services,
     settings,
     orderId: s.orderId,
-    conversation: await conversationContext(s, firstContact),
+    conversation: await conversationContext(s, momentoDoContato({ firstContact, soCumprimentoAgora, soCumprimentoAntes })),
   });
 
   const turns = buildHistory(rows);
@@ -689,6 +714,20 @@ export async function respondToClient(contact: WaContact, pending: WaMessage[]):
       }
       const corrigido = retry.exhausted ? "" : toWhatsApp(retry.text);
       if (corrigido) text = corrigido;
+      if (prometeRetornoDaEquipe(text) && !(await equipeCoberta(s))) await avisarPromessa(s, meaningful, text);
+    }
+
+    // Data só é "livre" depois de conferida (data-livre.ts): a Margot confere e reescreve uma vez; se insistir sem a
+    // agenda confirmar, vai o texto seguro e o dono é avisado.
+    if (!result.exhausted && text && !s.dataLivre && afirmaDataLivre(text)) {
+      console.warn(`[whatsapp] data dada como livre sem conferir ao contato ${s.contact.id}: pedindo à Margot que confira`);
+      const retry = await run([...messages, { role: "assistant", content: text }, { role: "user", content: LEMBRETE_DATA }]);
+      if (s.engano) {
+        await sendText(s.contact, ENGANO_TEXTO, { author: "margot", kind: "engano" });
+        return;
+      }
+      const corrigido = retry.exhausted ? "" : toWhatsApp(retry.text);
+      text = corrigido && (s.dataLivre || !afirmaDataLivre(corrigido)) ? corrigido : DATA_TEXTO_SEGURO;
       if (prometeRetornoDaEquipe(text) && !(await equipeCoberta(s))) await avisarPromessa(s, meaningful, text);
     }
 
