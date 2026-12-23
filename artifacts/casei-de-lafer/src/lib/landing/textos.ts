@@ -11,6 +11,29 @@ const MP = `MP${NB}Lafer`;
 
 export const MARCA = "Eu Casei de Lafer";
 export const REGIAO = "Serra Gaúcha";
+
+/**
+ * Cidades atendidas, por região, em ordem alfabética (pedido do dono em 22/12/2026). Serra Gaúcha = Coredes Serra
+ * e Hortênsias; Vale do Paranhana = Secretaria da Cultura do RS. É só a lista de atendimento: o valor por região
+ * continua em Regras.
+ */
+export const CIDADES: readonly { regiao: string; cidades: readonly string[] }[] = [
+  {
+    regiao: REGIAO,
+    cidades: [
+      "Antônio Prado", "Bento Gonçalves", "Boa Vista do Sul", "Cambará do Sul", "Canela", "Carlos Barbosa", "Caxias do Sul",
+      "Coronel Pilar", "Cotiporã", "Fagundes Varela", "Farroupilha", "Flores da Cunha", "Garibaldi", "Gramado", "Guabiju",
+      "Guaporé", "Jaquirana", "Montauri", "Monte Belo do Sul", "Nova Araçá", "Nova Bassano", "Nova Pádua", "Nova Petrópolis",
+      "Nova Prata", "Nova Roma do Sul", "Paraí", "Picada Café", "Pinto Bandeira", "Protásio Alves", "Santa Tereza",
+      "São Francisco de Paula", "São Jorge", "São Marcos", "São Valentim do Sul", "Serafina Corrêa", "União da Serra",
+      "Veranópolis", "Vila Flores", "Vista Alegre do Prata",
+    ],
+  },
+  { regiao: "Vale do Paranhana", cidades: ["Igrejinha", "Parobé", "Riozinho", "Rolante", "Taquara", "Três Coroas"] },
+];
+
+/** "A, B e C." */
+export const emFrase = (nomes: readonly string[]) => `${nomes.slice(0, -1).join(", ")} e ${nomes.at(-1)}.`;
 export const INSTAGRAM = { usuario: "@eucaseidelafer", url: "https://instagram.com/eucaseidelafer" };
 
 /** O botão tem um nome só, em todos os lugares da página. */
@@ -19,7 +42,7 @@ export const LINK_CHAT = "Prefere o chat? Monte o orçamento com a Margot, nossa
 
 export const PAGINA = {
   titulo: "Eu Casei de Lafer · Carro de noiva MP Lafer 1980 na Serra Gaúcha",
-  descricao: "Carro de noiva MP Lafer 1980 conversível, na Serra Gaúcha. Veja se a sua data está livre.",
+  descricao: "Carro de noiva MP Lafer 1980 conversível em Gramado, Canela, Bento Gonçalves, toda a Serra Gaúcha e Vale do Paranhana. Veja se a sua data está livre.",
 };
 
 export const CAPA = {
@@ -61,7 +84,7 @@ export const SERVICOS = {
       "Traje de motorista e decoração, sob pedido",
     ],
   },
-  nota: "O valor final é confirmado pela nossa equipe no orçamento. Fora da Serra Gaúcha, avaliamos caso a caso.",
+  nota: "O valor final é confirmado pela nossa equipe no orçamento. Fora da Serra Gaúcha e do Vale do Paranhana, avaliamos caso a caso.",
 };
 
 export type ChaveDoMomento = "chegada" | "saida" | "ensaio";
@@ -208,11 +231,12 @@ export function passos(r: RegrasPublicas): { texto: string; apoio?: string }[] {
 export const PERGUNTAS = { rotulo: "Perguntas frequentes", titulo: "Antes de perguntar." };
 
 /** `ensaio`: o valor-base do ensaio já escrito ("R$ ..."), ou null se o painel não tiver o serviço. */
-export function perguntas(r: RegrasPublicas, ensaio: string | null): { pergunta: string; resposta: string }[] {
+export function perguntas(r: RegrasPublicas, ensaio: string | null): { pergunta: string; resposta: string; cidades?: typeof CIDADES }[] {
   return [
     {
       pergunta: "Quais cidades vocês atendem?",
-      resposta: "A Serra Gaúcha. Fora dela, a nossa equipe avalia caso a caso e confirma o valor.",
+      resposta: "Toda a Serra Gaúcha e o Vale do Paranhana. O valor final depende da cidade e vai no orçamento. Fora dessas regiões, a nossa equipe avalia caso a caso.",
+      cidades: CIDADES,
     },
     {
       pergunta: "Como funciona o ensaio pré-wedding?",

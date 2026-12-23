@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { DEFAULT_SETTINGS } from "../gestor/rules.ts";
 import { servicosPublicos } from "./servicos.ts";
-import { diasAntes, diasDeChuva, itensDoCerimonial, itensDoFotografo, momentos, passos, perguntas, type RegrasPublicas } from "./textos.ts";
+import { CIDADES, PAGINA, diasAntes, emFrase, diasDeChuva, itensDoCerimonial, itensDoFotografo, momentos, passos, perguntas, type RegrasPublicas } from "./textos.ts";
 
 const aqui = dirname(fileURLToPath(import.meta.url));
 const raiz = join(aqui, "..", "..", "..");
@@ -92,4 +92,17 @@ test("serviço novo no painel aparece com o nome e a descrição de Regras, depo
   assert.deepEqual(lista.map((m) => m.chave), ["chegada", null]);
   assert.equal(lista[1]?.titulo, "Bodas de Prata");
   assert.equal(lista[1]?.texto, "O carro para a festa de bodas.");
+});
+
+test("cidades atendidas: 39 na Serra Gaúcha e 6 no Vale do Paranhana, sem repetir e em ordem", () => {
+  assert.deepEqual(CIDADES.map((r) => r.cidades.length), [39, 6]);
+  const todas = CIDADES.flatMap((r) => r.cidades);
+  assert.equal(new Set(todas).size, 45);
+  for (const r of CIDADES) assert.deepEqual([...r.cidades], [...r.cidades].sort((a, b) => a.localeCompare(b, "pt-BR")));
+  assert.equal(perguntas(regras, null)[0]?.cidades, CIDADES);
+  assert.equal(emFrase(["A", "B", "C"]), "A, B e C.");
+});
+
+test("a descrição do Google cabe no resultado da busca", () => {
+  assert.ok(PAGINA.descricao.length <= 160, String(PAGINA.descricao.length));
 });

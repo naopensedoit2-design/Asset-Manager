@@ -4,6 +4,7 @@ import {
   OFICIOS,
   PERGUNTAS,
   RESERVA,
+  emFrase,
   itensDoCerimonial,
   itensDoFotografo,
   passos,
@@ -107,6 +108,11 @@ export default function Pratica({ regras, cenario, comCredito, ensaio }: Props) 
                   <i aria-hidden="true">+</i>
                 </summary>
                 <p className="resposta">{p.resposta}</p>
+                {p.cidades?.map((c) => (
+                  <p key={c.regiao} className="resposta">
+                    <b>{c.regiao}:</b> {emFrase(c.cidades)}
+                  </p>
+                ))}
               </details>
             ))}
           </div>
