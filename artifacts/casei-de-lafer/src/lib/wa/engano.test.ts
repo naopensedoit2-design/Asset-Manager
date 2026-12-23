@@ -1,17 +1,29 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ENGANO_TEXTO, enganoObvio } from "./engano.ts";
+import { deQuem, enganoObvio, enganoTexto } from "./engano.ts";
+import { feriVoz } from "../margot/voz.ts";
 import { looksLikeLead, triageInbound } from "./triage.ts";
 
-test("mensagem de engano: apresenta a Margot e a empresa, diz que pode ser engano e convida a voltar", () => {
-  assert.match(ENGANO_TEXTO, /número errado/);
-  assert.match(ENGANO_TEXTO, /^Olá! Este número agora é da Eu Casei de Lafer/, "diz que o número mudou de dono");
-  assert.match(ENGANO_TEXTO, /Margot/);
-  assert.match(ENGANO_TEXTO, /Eu Casei de Lafer/);
-  assert.match(ENGANO_TEXTO, /nossa equipe/);
-  assert.doesNotMatch(ENGANO_TEXTO, /R\$|\d{2,}/); // sem preço nem número
-  assert.doesNotMatch(ENGANO_TEXTO, /inesquec|sonho|conto de fadas/i);
-  assert.ok(ENGANO_TEXTO.length < 400, "curta");
+test("mensagem de engano: leve, diz que o contato mudou, quem somos e convida a voltar pelo carro", () => {
+  for (const t of [enganoTexto(), enganoTexto("da Fulana")]) {
+    assert.match(t, /^Oii! Tudo bem\?/);
+    assert.match(t, /Margot, da Eu Casei de Lafer/);
+    assert.match(t, /Se for sobre o carro/);
+    assert.doesNotMatch(t, /R\$|\d{2,}/);
+    assert.equal(feriVoz(t), false);
+    assert.ok(t.length < 300, "curta");
+  }
+  assert.match(enganoTexto("da Fulana"), /não é mais da Fulana/);
+  assert.match(enganoTexto(), /era para outra pessoa/);
+});
+
+test("só cita um nome que pareça nome, e nunca o de alguém da equipe", () => {
+  assert.equal(deQuem("fulana"), "da Fulana");
+  assert.equal(deQuem("do Beltrano"), "do Beltrano");
+  assert.equal(deQuem("Beltrano"), "de Beltrano");
+  for (const ruim of ["", "https://x.y", "clique aqui 123", "da Fulana! ligue 99", "o cantor que fez a festa ontem"]) assert.equal(deQuem(ruim), "", ruim);
+  assert.equal(deQuem("do Sicrano", "Sicrano da Silva"), "");
+  assert.equal(deQuem("Margot"), "");
 });
 
 test("depois do engano, quem responde falando de casamento volta a ser atendido", () => {
@@ -19,6 +31,8 @@ test("depois do engano, quem responde falando de casamento volta a ser atendido"
   const msg = (text: string) => ({ type: "text", text, forwarded: false });
   assert.equal(triageInbound(ignorada, msg("Sim, é para o meu casamento")).change, "reativar");
   assert.equal(triageInbound(ignorada, msg("Quero a entrega da noiva")).change, "reativar");
+  assert.equal(triageInbound(ignorada, msg("é sobre o carro sim")).change, "reativar");
+  assert.equal(triageInbound(ignorada, msg("é do aluguel")).change, "reativar");
   assert.equal(triageInbound(ignorada, msg("Ah, desculpa! Foi engano mesmo")).ignored, true);
   assert.equal(looksLikeLead("Parabéns por conseguirem retornar ao restaurante"), false);
 });

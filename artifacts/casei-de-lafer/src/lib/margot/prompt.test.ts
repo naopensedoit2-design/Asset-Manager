@@ -54,7 +54,8 @@ test("o fim do encaminhamento depende do canal", () => {
 test("a pergunta de origem vem nos dois canais, uma vez, e preenche os campos do pedido", () => {
   for (const channel of CHANNELS) {
     const { fixed } = buildSystemPrompt(ctx(channel));
-    assert.equal(fixed.split("Como você conheceu a Eu Casei de Lafer?").length - 1, 1, channel);
+    const pergunta = channel === "site" ? "Como você conheceu a Eu Casei de Lafer?" : "Me conta, como você encontrou a gente?";
+    assert.equal(fixed.split(pergunta).length - 1, 1, channel);
     assert.ok(fixed.includes('"quem_indicou"'), channel);
     assert.ok(fixed.includes("Se a pessoa não quiser dizer, não insista."), channel);
   }
@@ -314,19 +315,20 @@ test("valor por distância: só avisa a equipe com a ficha completa; no WhatsApp
 
 test("engano vem antes da apresentação do primeiro contato", () => {
   const wa = buildSystemPrompt(ctx("whatsapp")).fixed;
-  assert.ok(wa.includes("a regra de engano vem primeiro"));
-  assert.ok(wa.indexOf("chame só marcar_engano") < wa.indexOf("1. No primeiro contato"));
+  assert.ok(wa.includes("A regra de engano vem primeiro"));
+  assert.ok(wa.indexOf("chame só marcar_engano") < wa.indexOf("1. Só um cumprimento"));
 });
 
 // Atendimento de 02/12/2026: valor exato em vez de "a partir de", voz única com clientes e retorno da equipe só com aviso.
 
-test("orçamento: a meta é o valor exato; \"a partir de\" só se a pessoa insistir, uma vez", () => {
+test("orçamento: a meta é o valor exato; quem pergunta o preço recebe o \"a partir de\" na hora, uma vez", () => {
   for (const channel of CHANNELS) {
     const { fixed } = buildSystemPrompt(ctx(channel));
     assert.ok(fixed.includes("# Orçamento e preço"), channel);
     assert.ok(fixed.includes("O objetivo é enviar uma proposta com o valor exato"), channel);
-    assert.ok(fixed.includes("não o use como resposta ao preço e não o repita"), channel);
-    assert.ok(fixed.includes("Só se ela insistir numa ideia de valor, diga a faixa uma vez"), channel);
+    assert.ok(fixed.includes("responda já nessa mensagem, antes de pedir qualquer coisa"), channel);
+    assert.ok(fixed.includes("não o repita na conversa nem o ofereça a quem não perguntou"), channel);
+    assert.ok(!fixed.includes("Só se ela insistir"), `${channel}: voltou a segurar o valor`);
     assert.ok(!fixed.includes('diga o "a partir de" e que a nossa equipe confirma o valor final'), `${channel}: voltou o "a partir de" como resposta`);
     assert.ok(!fixed.includes("Preço e distância"), `${channel}: sobrou o nome antigo da seção`);
   }
@@ -357,4 +359,45 @@ test("WhatsApp: a primeira mensagem mostra o valor do serviço e o site; depois,
   assert.ok(wa.includes("Exemplo de primeira mensagem"));
   assert.ok(wa.includes("como temos um único carro, atendemos um casamento por dia"));
   assert.ok(wa.includes("volte a sugerir o site só quando a pessoa ficar esperando a proposta da nossa equipe"));
+});
+
+// Calibragem de 12/2026: dona antiga do número, "Oi" sozinho, nome pedido várias vezes e data dita antes de conferir.
+
+test("só um cumprimento recebe saudação curta; a apresentação completa fica para quem diz o assunto", () => {
+  const wa = buildSystemPrompt(ctx("whatsapp")).fixed;
+  assert.ok(wa.includes("Não descreva o serviço, não mande o site e não pergunte a data ainda"));
+  assert.ok(wa.includes("Como posso ajudar?"));
+  assert.ok(wa.indexOf("Só um cumprimento") < wa.indexOf("Primeiro contato em que a pessoa já diz o que quer"));
+});
+
+test("os nomes de quem usava o número vêm de Regras e só entram no prompt quando preenchidos", () => {
+  assert.ok(!buildSystemPrompt(ctx("whatsapp")).fixed.includes("Pista: já procuraram"));
+  const wa = buildSystemPrompt(ctx("whatsapp", { settings: { ...DEFAULT_SETTINGS, nomesAntigos: "Fulana, Fu" } })).fixed;
+  assert.ok(wa.includes("já procuraram aqui por Fulana, Fu; podem procurar por outros nomes também"));
+});
+
+test("o assunto decide se é engano, na dúvida ela pergunta, e documento sem pedido é confirmado antes", () => {
+  const wa = buildSystemPrompt(ctx("whatsapp")).fixed;
+  for (const trecho of [
+    "O que decide é o assunto, não o nome que a pessoa usa",
+    "Você quer falar sobre o aluguel do carro ou está procurando outra pessoa?",
+    "confirme antes se é sobre o aluguel do MP Lafer",
+    "como você encontrou a gente?",
+  ]) {
+    assert.ok(wa.includes(trecho), trecho);
+  }
+});
+
+test("o nome do casal se pede uma vez e nunca é condição para o valor", () => {
+  for (const channel of CHANNELS) {
+    const { fixed } = buildSystemPrompt(ctx(channel));
+    assert.ok(fixed.includes("O nome do casal se pede uma vez só"), channel);
+    assert.ok(fixed.includes("não faça a mesma pergunta em mensagens seguidas"), channel);
+  }
+});
+
+test("data livre só depois de conferir, também em outro tipo de evento", () => {
+  for (const channel of CHANNELS) {
+    assert.ok(buildSystemPrompt(ctx(channel)).fixed.includes("primeiro confira a data, depois responda"), channel);
+  }
 });

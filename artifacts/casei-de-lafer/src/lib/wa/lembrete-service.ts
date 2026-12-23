@@ -6,7 +6,8 @@ import * as gestor from "@/lib/gestor/service";
 import { AVISO_PREFIX } from "./aviso";
 import { linkButtonMessage } from "./client";
 import { waCanSend } from "./config";
-import { falaDoServico, precisaLembrete, textoLembrete } from "./lembrete";
+import { conversaELead } from "./contato";
+import { precisaLembrete, textoLembrete } from "./lembrete";
 import { notifyOwner } from "./notify";
 import { processContact } from "./process";
 import { respondidaDeVerdade } from "./espera";
@@ -48,7 +49,8 @@ export async function sendFollowUps(now = new Date()): Promise<{ enviados: numbe
     const lembradoDepois = c.messages.some((m) => m.kind === "lembrete" && c.lastInboundAt && m.createdAt > c.lastInboundAt);
     // Quem veio de um anúncio de clique para o WhatsApp é lead mesmo que só tenha mandado a mensagem pronta.
     const veioDeAnuncio = Boolean(c.adSourceId || c.adClickId || c.adAt);
-    const pareceLead = Boolean(c.orderId) || veioDeAnuncio || c.messages.some((m) => m.direction === "in" && falaDoServico(m.text));
+    const textos = (lado: string) => c.messages.filter((m) => m.direction === lado && m.author !== "sistema" && m.kind !== "engano").map((m) => m.text);
+    const pareceLead = conversaELead({ temPedido: Boolean(c.orderId), veioDeAnuncio, recebidas: textos("in"), nossas: textos("out") });
     const m = marcas.get(c.id);
     const equipeDeve = situacao(
       { last: null, lastInboundAt: c.lastInboundAt, aviso: m?.aviso ?? null, ultimaDoDonoAt: m?.ultimaDoDonoAt ?? null, dispensadaAt: m?.dispensadaAt ?? null },
@@ -71,7 +73,8 @@ export async function sendFollowUps(now = new Date()): Promise<{ enviados: numbe
     );
     if (!ok) continue;
     const name = c.name || (await contactLabel(c));
-    const sent = await sendText(c, textoLembrete(name.startsWith("+") ? "" : name, last?.text ?? ""), { author: "margot", kind: "lembrete" });
+    const anteriores = c.messages.slice(1).filter((x) => x.direction === "out" && x.author !== "sistema").map((x) => x.text);
+    const sent = await sendText(c, textoLembrete(name.startsWith("+") ? "" : name, last?.text ?? "", anteriores), { author: "margot", kind: "lembrete" });
     if (sent.ok) enviados++;
   }
   await cobrarEquipe(now).catch((e) => console.error("[whatsapp] lembrete ao dono", e));

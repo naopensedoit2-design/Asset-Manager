@@ -515,6 +515,11 @@ const GROUPS: { id: string; title: string; note?: string; fields: FieldSpec[] }[
     fields: [
       { key: "ownerPhone", kind: "text", hint: "Com DDD. É o número que recebe os avisos e fala com a Margot no modo secretária." },
       { key: "margotWhatsapp", kind: "bool", hint: "Desligado: as mensagens dos clientes só chegam para você." },
+      {
+        key: "nomesAntigos",
+        kind: "text",
+        hint: "Opcional, separados por vírgula. Ajuda a responder na hora quem chama por esses nomes. Mesmo sem isso, a Margot identifica pelo assunto e pergunta quando não está claro.",
+      },
       { key: "ownerDailySummary", kind: "bool", hint: "Todo dia: eventos perto, alertas, conversas das últimas 24 h e o que está esperando resposta. Sem nada pendente, diz \"Nada pendente hoje\"." },
     ],
   },

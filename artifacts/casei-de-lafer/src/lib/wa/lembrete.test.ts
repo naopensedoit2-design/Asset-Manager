@@ -82,3 +82,10 @@ test("lead é quem fala do serviço; valor sozinho não conta", () => {
   assert.equal(falaDoServico("vocês fazem ensaio pré-wedding?"), true);
   assert.equal(falaDoServico("A NOIVA vai se arrumar no salão"), true);
 });
+
+test("o lembrete não pede o nome do casal nem repete o que já tinha sido pedido antes (caso de 12/2026)", () => {
+  const generico = textoLembrete("Ana");
+  assert.equal(textoLembrete("Ana", "Para seguir, *qual é o nome do casal*?"), generico);
+  assert.equal(textoLembrete("Ana", "E *qual é a data do ensaio*?", ["Olá! *Qual é a data do ensaio*?"]), generico);
+  assert.match(textoLembrete("Ana", "*Qual é a data do ensaio* e *qual é o nome do casal*?"), /só preciso saber \*qual é a data do ensaio\*\./);
+});

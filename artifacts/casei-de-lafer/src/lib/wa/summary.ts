@@ -10,6 +10,7 @@ import { notifyOwner } from "./notify";
 import { countByKind, monthStart, quotaReport } from "./quota";
 import { contactLabel } from "./store";
 import { AVISO_PREFIX } from "./aviso";
+import { conversaELead } from "./contato";
 import { conversasLinha, resumoParte, SILENT_TYPES } from "./resumo";
 import { avisoDeOrcamento, horaCurta, situacao } from "./situacao";
 import { marcasDeEspera } from "./situacao-service";
@@ -71,13 +72,32 @@ export async function dailySummary(now = new Date()) {
   });
   // Captação: leads novos, pedidos novos e datas fechadas nas últimas 24 h, e lembretes enviados.
   const since = new Date(now.getTime() - 86_400_000);
-  const [newLeads, newOrders, closed, reminders, wroteToday] = await Promise.all([
-    prisma.waContact.count({ where: { isOwner: false, ignoredAt: null, createdAt: { gte: since } } }),
+  const [newContacts, newOrders, closed, reminders, wroteToday] = await Promise.all([
+    prisma.waContact.findMany({
+      where: { isOwner: false, ignoredAt: null, createdAt: { gte: since } },
+      select: {
+        orderId: true,
+        adSourceId: true,
+        adClickId: true,
+        adAt: true,
+        messages: { select: { direction: true, author: true, kind: true, text: true }, orderBy: { id: "desc" }, take: 40 },
+      },
+    }),
     prisma.order.count({ where: { createdAt: { gte: since } } }),
     prisma.orderHistory.count({ where: { toStatus: "confirmado", createdAt: { gte: since } } }),
     prisma.waMessage.count({ where: { kind: "lembrete", direction: "out", createdAt: { gte: since } } }),
     prisma.waContact.count({ where: { isOwner: false, ignoredAt: null, lastInboundAt: { gte: since } } }),
   ]);
+  // Lead novo é quem quer o carro: "Oi" sozinho ou quem procura outra pessoa não conta (contato.ts).
+  const newLeads = newContacts.filter((c) => {
+    const textos = (lado: string) => c.messages.filter((m) => m.direction === lado && m.author !== "sistema" && m.kind !== "engano").map((m) => m.text);
+    return conversaELead({
+      temPedido: Boolean(c.orderId),
+      veioDeAnuncio: Boolean(c.adSourceId || c.adClickId || c.adAt),
+      recebidas: textos("in"),
+      nossas: textos("out"),
+    });
+  }).length;
   const quota = quotaReport(countByKind(sent.map((r) => ({ type: r.type, n: r._count._all }))));
 
   const describe = (o: (typeof d.upcoming)[number]) =>

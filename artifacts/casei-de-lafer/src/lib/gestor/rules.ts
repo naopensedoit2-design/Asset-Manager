@@ -93,6 +93,8 @@ export interface Settings {
   proposalValidityDays: number;
   // WhatsApp
   ownerPhone: string;
+  /** Nomes de quem usava o número da Margot antes (separados por vírgula): quem chama por eles escreveu por engano. */
+  nomesAntigos: string;
   margotWhatsapp: boolean;
   ownerDailySummary: boolean;
 }
@@ -116,6 +118,7 @@ export const DEFAULT_SETTINGS: Settings = {
   forum: "Comarca de Parobé/RS",
   proposalValidityDays: 15,
   ownerPhone: "",
+  nomesAntigos: "",
   margotWhatsapp: true,
   ownerDailySummary: true,
 };
@@ -138,6 +141,7 @@ export const SETTING_LABELS: Record<keyof Settings, string> = {
   forum: "Foro do termo",
   proposalValidityDays: "Validade da proposta (dias)",
   ownerPhone: "Seu WhatsApp pessoal (modo secretária)",
+  nomesAntigos: "Nomes de quem usava este número antes",
   margotWhatsapp: "Margot responde clientes no WhatsApp",
   ownerDailySummary: "Resumo do dia no seu WhatsApp às 7h",
 };
