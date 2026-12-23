@@ -11,7 +11,9 @@ Nada disso exige VPS nem computador ligado: roda no próprio site, na Vercel.
 **Para o cliente**
 - Escreve para o número da Margot (pelo site, Instagram ou indicação).
 - Se a pessoa só cumprimentar ("Oi", "Tudo bem?"), a Margot responde curto e pergunta como pode ajudar; a apresentação do serviço e o site vêm quando ela disser o assunto (`src/lib/wa/contato.ts`).
-- Quem chama por um dos nomes de Regras → "Nomes de quem usava este número antes", sem falar de casamento, ensaio, carro ou orçamento, recebe a mensagem de número errado, cai em Ignoradas e não conta como lead no resumo. Com o campo vazio, essa regra não age. Quem veio de anúncio nunca cai nela.
+- A Margot identifica pelo assunto se a pessoa quer o carro. Se não estiver claro, pergunta de um jeito leve se é sobre o aluguel ou se procura outra pessoa. Contrato, orçamento antigo ou comprovante sem pedido nosso na conversa: confirma antes se é sobre o aluguel do Lafer.
+- Regras → "Nomes de quem usava este número antes" é opcional: quem chama por um deles, sem falar do nosso serviço, recebe na hora a mensagem de número errado e cai em Ignoradas. Quem veio de anúncio nunca cai nela.
+- O resumo do dia só conta como lead quem quer o carro (`conversaELead` em `src/lib/wa/contato.ts`): "Oi" sozinho, quem procura outra pessoa e quem quer contratar música não contam.
 - Quem pergunta o preço recebe o "a partir de" já na resposta. O nome do casal é pedido uma vez; sem resposta, o pedido segue com o nome do perfil e "nome do casal a confirmar".
 - No primeiro contato em que a pessoa já diz o que quer, a Margot cumprimenta, se apresenta como a Margot, da Eu Casei de Lafer, que vai cuidar do atendimento (sem dizer "assistente virtual"; se perguntarem direto se é IA, não mente), manda o site oficial e faz a primeira pergunta. Depois confere a data, monta o orçamento e manda o link da proposta.
 - Para fechar, pede nome completo, CPF e endereço, segura a data por 48h e manda o link do termo e a chave Pix.

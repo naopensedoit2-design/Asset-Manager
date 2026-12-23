@@ -4,7 +4,8 @@ import { feriVoz, palavrasProibidas, pedidoDeVoz, VOZ_CLIENTE } from "./voz.ts";
 
 test("a voz com clientes fixa saudação, emoji, valor com fatos, sem pressão e o pedido em destaque", () => {
   for (const trecho of [
-    'nunca "Oi" ou "Oii"',
+    'Cumprimente com "Oi", "Oii", "Olá"',
+    "pode ser um pouco informal",
     "não se apresente de novo nem peça desculpa pela demora",
     "no máximo um por mensagem",
     "nenhum em mensagem sobre valor, pagamento, data indisponível ou problema",

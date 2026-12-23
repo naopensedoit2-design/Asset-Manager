@@ -61,6 +61,7 @@ const LEAD = new RegExp(
       "prewedding",
       "fotograf",
       "carro",
+      "alug",
       "lafer",
       "fusca",
       "conversivel",

@@ -4,12 +4,32 @@
 // escrevendo. Depois dela a conversa fica ignorada (motivo "engano"): a Margot não responde mais nem avisa o dono.
 // Se a pessoa voltar falando de casamento, noiva, ensaio, carro ou valor, a conversa volta sozinha (triage.ts).
 
-// 02/12/2026: o número já foi de outra pessoa (um salão de beleza), e os clientes dela ainda escrevem. A primeira frase
-// diz isso, para a pessoa entender que precisa procurar o contato novo de quem ela queria.
-export const ENGANO_TEXTO =
-  "Olá! Este número agora é da Eu Casei de Lafer, então acredito que a sua mensagem tenha chegado ao número errado. " +
-  "Eu sou a Margot, do nosso atendimento: levamos a noiva até a cerimônia em um carro clássico conversível, na Serra Gaúcha. " +
-  "Se o seu assunto for casamento ou ensaio, é só nos contar por aqui que avisamos a nossa equipe. Agradecemos a compreensão!";
+// 23/12/2026: tom mais leve, no jeito que o dono escreveria. O texto diz que o número mudou de dono e convida a voltar
+// citando o carro (a palavra "carro" na resposta traz a conversa de volta, triage.ts). Só cita um nome quando se sabe
+// quem a pessoa procura: um nome de Regras ou o que ela mesma escreveu.
+
+const RESTO =
+  " Aqui é a Margot, da Eu Casei de Lafer: a gente aluga um carro clássico conversível para casamentos e ensaios. Se for sobre o carro, é só me contar por aqui!";
+
+/**
+ * Nome limpo para a frase "não é mais ...": aceita "Fulana", "da Fulana" ou "do Fulano". Vazio se não parecer um nome
+ * ou se for o de alguém da nossa equipe (a Margot não confirma nem nega esses nomes).
+ */
+export function deQuem(nome: string, daEquipe = ""): string {
+  const m = (nome ?? "").trim().match(/^(?:(da|do|de)\s+)?(\p{L}{2,20}(?: \p{L}{2,20}){0,2})$/iu);
+  if (!m) return "";
+  const n = m[2].replace(/(^| )\p{L}/gu, (x) => x.toUpperCase());
+  const partes = semAcentos(n).split(" ");
+  if (semAcentos(daEquipe).split(/\s+/).some((x) => x.length > 2 && partes.includes(x)) || partes.includes("margot")) return "";
+  return `${m[1]?.toLowerCase() ?? (/a$/i.test(partes[0]) ? "da" : "de")} ${n}`;
+}
+
+/** Mensagem de número errado; `quem` já vem de deQuem ("da Fulana") ou vazio. */
+export function enganoTexto(quem = ""): string {
+  return quem
+    ? `Oii! Tudo bem? Esse contato não é mais ${quem} ☺️${RESTO}`
+    : `Oii! Tudo bem? Acho que a sua mensagem era para outra pessoa, esse contato mudou de dono ☺️${RESTO}`;
+}
 
 // ─── Engano óbvio antes da IA ────────────────────────────────
 // Caso de 01/12/2026: no primeiro contato, a pessoa chamou a Margot por outro nome e pediu para "marcar progressiva

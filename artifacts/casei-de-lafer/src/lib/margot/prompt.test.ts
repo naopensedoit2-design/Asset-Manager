@@ -54,7 +54,8 @@ test("o fim do encaminhamento depende do canal", () => {
 test("a pergunta de origem vem nos dois canais, uma vez, e preenche os campos do pedido", () => {
   for (const channel of CHANNELS) {
     const { fixed } = buildSystemPrompt(ctx(channel));
-    assert.equal(fixed.split("Como você conheceu a Eu Casei de Lafer?").length - 1, 1, channel);
+    const pergunta = channel === "site" ? "Como você conheceu a Eu Casei de Lafer?" : "Me conta, como você encontrou a gente?";
+    assert.equal(fixed.split(pergunta).length - 1, 1, channel);
     assert.ok(fixed.includes('"quem_indicou"'), channel);
     assert.ok(fixed.includes("Se a pessoa não quiser dizer, não insista."), channel);
   }
@@ -314,7 +315,7 @@ test("valor por distância: só avisa a equipe com a ficha completa; no WhatsApp
 
 test("engano vem antes da apresentação do primeiro contato", () => {
   const wa = buildSystemPrompt(ctx("whatsapp")).fixed;
-  assert.ok(wa.includes("a regra de engano vem primeiro"));
+  assert.ok(wa.includes("A regra de engano vem primeiro"));
   assert.ok(wa.indexOf("chame só marcar_engano") < wa.indexOf("1. Só um cumprimento"));
 });
 
@@ -370,9 +371,21 @@ test("só um cumprimento recebe saudação curta; a apresentação completa fica
 });
 
 test("os nomes de quem usava o número vêm de Regras e só entram no prompt quando preenchidos", () => {
-  assert.ok(!buildSystemPrompt(ctx("whatsapp")).fixed.includes("quem usava este número antes"));
+  assert.ok(!buildSystemPrompt(ctx("whatsapp")).fixed.includes("Pista: já procuraram"));
   const wa = buildSystemPrompt(ctx("whatsapp", { settings: { ...DEFAULT_SETTINGS, nomesAntigos: "Fulana, Fu" } })).fixed;
-  assert.ok(wa.includes("procura quem usava este número antes (Fulana, Fu)"));
+  assert.ok(wa.includes("já procuraram aqui por Fulana, Fu; podem procurar por outros nomes também"));
+});
+
+test("o assunto decide se é engano, na dúvida ela pergunta, e documento sem pedido é confirmado antes", () => {
+  const wa = buildSystemPrompt(ctx("whatsapp")).fixed;
+  for (const trecho of [
+    "O que decide é o assunto, não o nome que a pessoa usa",
+    "Você quer falar sobre o aluguel do carro ou está procurando outra pessoa?",
+    "confirme antes se é sobre o aluguel do MP Lafer",
+    "como você encontrou a gente?",
+  ]) {
+    assert.ok(wa.includes(trecho), trecho);
+  }
 });
 
 test("o nome do casal se pede uma vez e nunca é condição para o valor", () => {

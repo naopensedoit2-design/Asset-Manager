@@ -518,7 +518,7 @@ const GROUPS: { id: string; title: string; note?: string; fields: FieldSpec[] }[
       {
         key: "nomesAntigos",
         kind: "text",
-        hint: "Separados por vírgula, com os apelidos. Quem chamar a Margot por um desses nomes, sem falar de casamento, ensaio ou carro, recebe a mensagem de número errado e não conta como lead.",
+        hint: "Opcional, separados por vírgula. Ajuda a responder na hora quem chama por esses nomes. Mesmo sem isso, a Margot identifica pelo assunto e pergunta quando não está claro.",
       },
       { key: "ownerDailySummary", kind: "bool", hint: "Todo dia: eventos perto, alertas, conversas das últimas 24 h e o que está esperando resposta. Sem nada pendente, diz \"Nada pendente hoje\"." },
     ],

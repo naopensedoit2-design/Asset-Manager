@@ -30,9 +30,19 @@ import { attachMedia, mediaBlocks, visibleMedia } from "./media";
 import { toWhatsApp, truncate } from "./format";
 import { buildHistory } from "./history";
 import { AVISO_PREFIX, deveAvisar, lerUltimoAviso } from "./aviso";
-import { avisoNomePedido, listaDeNomes, momentoDoContato, pedeNome, procuraDonaAntiga, soCumprimento } from "./contato";
+import {
+  AVISO_DOCUMENTO,
+  avisoNomePedido,
+  falaDeDocumento,
+  falaDoNosso,
+  listaDeNomes,
+  momentoDoContato,
+  pedeNome,
+  quemProcura,
+  soCumprimento,
+} from "./contato";
 import { afirmaDataLivre, DATA_TEXTO_SEGURO, LEMBRETE_DATA } from "./data-livre";
-import { ENGANO_TEXTO, enganoObvio } from "./engano";
+import { deQuem, enganoObvio, enganoTexto } from "./engano";
 import { CAMPOS_FICHA, falaDeDistancia, faltandoNaFicha, instrucaoFaltando, linhasFicha, type Ficha } from "./ficha";
 import { notifyOwner } from "./notify";
 import { avisoDaPromessa, LEMBRETE_AVISO, prometeRetornoDaEquipe } from "./retorno";
@@ -90,7 +100,10 @@ const WA_TOOLS: ToolDef[] = [
       "Marca a conversa como mensagem por engano (número errado ou assunto sem relação com casamento, ensaio ou carro). O sistema manda à pessoa a mensagem padrão de número errado (não escreva resposta), a Margot para de responder e não manda lembrete; se a pessoa voltar falando de casamento, a conversa volta sozinha.",
     input_schema: {
       type: "object",
-      properties: { motivo: { type: "string", description: "Em poucas palavras, ex.: 'perguntou de progressiva'" } },
+      properties: {
+        motivo: { type: "string", description: "Em poucas palavras, ex.: 'perguntou de progressiva'" },
+        procura_por: { type: "string", description: "Só se a própria pessoa escreveu quem procura: o nome com 'da' ou 'do', ex.: 'da Fulana'. Sem certeza, deixe vazio." },
+      },
       required: ["motivo"],
     },
   },
@@ -135,6 +148,8 @@ interface State {
   usage: CallUsage[];
   /** marcar_engano deu certo nesta rodada: a pessoa recebe a mensagem padrão (engano.ts), não o texto do modelo. */
   engano?: boolean;
+  /** Quem a pessoa procura, já limpo ("da Fulana"), quando se sabe. */
+  procura?: string;
   /** Algum aviso ao dono saiu nesta resposta (pedido novo, reserva, comprovante, encaminhar_para_equipe). */
   avisou?: boolean;
   /** A agenda disse "livre" nesta resposta (verificar_data ou pedido registrado). */
@@ -176,10 +191,11 @@ async function describeOrder(orderId: number): Promise<string> {
   return lines.join("\n");
 }
 
-async function conversationContext(s: State, momento: string): Promise<string> {
+async function conversationContext(s: State, momento: string, avisos: string[]): Promise<string> {
   const lines = [
     `Nome no perfil do WhatsApp: ${s.contact.name || "(sem nome)"} (pode ser apelido; pergunte o nome do casal uma vez antes de registrar).`,
     momento,
+    ...avisos,
   ];
   if (!s.orderId) lines.push(avisoNomePedido(s.nomePedido, s.contact.name));
   if (s.orderId) lines.push(await describeOrder(s.orderId));
@@ -378,6 +394,7 @@ async function runTool(name: string, input: any, s: State): Promise<unknown> {
       if (s.orderId) return { erro: "Esta conversa tem pedido: não é engano. Responda normalmente." };
       await prisma.waContact.update({ where: { id: s.contact.id }, data: { ignoredAt: new Date(), ignoredReason: "engano", unread: 0 } });
       s.engano = true;
+      s.procura = deQuem(String(input?.procura_por ?? ""), s.settings.contractorName);
       return { ok: true, instrucao: "Conversa encerrada. O sistema já envia a mensagem padrão de número errado; não escreva nada." };
     }
 
@@ -627,14 +644,14 @@ export async function respondToClient(contact: WaContact, pending: WaMessage[]):
   const inbound = recebidas.map(fala);
   const soCumprimentoAntes = soCumprimento(recebidas.filter((r) => !agora.has(r.id)).map(fala));
   const soCumprimentoAgora = soCumprimento(firstContact ? inbound : recebidas.filter((r) => agora.has(r.id)).map(fala));
-  // Engano óbvio no começo da conversa (assunto de salão, ou alguém procurando quem usava este número antes, e nada de
-  // casamento): mensagem padrão sem chamar a IA (engano.ts, contato.ts). A conversa sai da conta de leads do resumo.
+  // Engano óbvio no começo da conversa (assunto de salão, ou alguém chamando por um nome de Regras, e nada do nosso
+  // serviço): mensagem padrão sem chamar a IA (engano.ts, contato.ts). A conversa sai da conta de leads do resumo.
   const comeco = (firstContact || soCumprimentoAntes) && !contact.orderId && !contact.clientId;
   const veioDeAnuncio = Boolean(contact.adSourceId || contact.adClickId || contact.adAt);
-  const donaAntiga = !veioDeAnuncio && procuraDonaAntiga(inbound, listaDeNomes(settings.nomesAntigos));
-  if (comeco && (enganoObvio(inbound) || donaAntiga)) {
+  const procurado = veioDeAnuncio ? null : quemProcura(inbound, listaDeNomes(settings.nomesAntigos));
+  if (comeco && (enganoObvio(inbound) || procurado)) {
     await prisma.waContact.update({ where: { id: contact.id }, data: { ignoredAt: new Date(), ignoredReason: "engano", unread: 0 } });
-    await sendText(contact, ENGANO_TEXTO, { author: "margot", kind: "engano" });
+    await sendText(contact, enganoTexto(deQuem(procurado ?? "", settings.contractorName)), { author: "margot", kind: "engano" });
     return;
   }
   // Pedido já encerrado (evento passado, perdido, cancelado) não é "o pedido desta conversa":
@@ -660,6 +677,12 @@ export async function respondToClient(contact: WaContact, pending: WaMessage[]):
     usage: [],
     nomePedido: rows.filter((r) => r.direction === "out" && r.author === "margot" && r.status !== "falhou" && pedeNome(r.text ?? "")).length,
   };
+  // O assunto é o nosso? Quem decide é a conversa, não o nome (contato.ts).
+  const assuntoClaro = veioDeAnuncio || Boolean(orderId || previous || contact.clientId) || falaDoNosso(inbound);
+  const avisos: string[] = [];
+  if (veioDeAnuncio) avisos.push('Origem: a pessoa chegou por um anúncio. Use origem "instagram" e não pergunte como ela conheceu a empresa.');
+  const novas = recebidas.filter((r) => agora.has(r.id));
+  if (!assuntoClaro && (falaDeDocumento(novas.map(fala)) || novas.some((r) => r.type === "document"))) avisos.push(AVISO_DOCUMENTO);
   const services = await gestor.listServices({ activeOnly: true });
   const now = new Date();
   const weekday = new Intl.DateTimeFormat("pt-BR", { weekday: "long", timeZone: TIMEZONE }).format(now);
@@ -670,7 +693,7 @@ export async function respondToClient(contact: WaContact, pending: WaMessage[]):
     services,
     settings,
     orderId: s.orderId,
-    conversation: await conversationContext(s, momentoDoContato({ firstContact, soCumprimentoAgora, soCumprimentoAntes })),
+    conversation: await conversationContext(s, momentoDoContato({ firstContact, soCumprimentoAgora, soCumprimentoAntes, assuntoClaro }), avisos),
   });
 
   const turns = buildHistory(rows);
@@ -692,7 +715,7 @@ export async function respondToClient(contact: WaContact, pending: WaMessage[]):
     const result = await run(messages);
     if (s.engano) {
       // Número errado: texto padrão aprovado pelo dono, sem aviso a ele (engano.ts).
-      await sendText(s.contact, ENGANO_TEXTO, { author: "margot", kind: "engano" });
+      await sendText(s.contact, enganoTexto(s.procura), { author: "margot", kind: "engano" });
       return;
     }
     let text = result.exhausted
@@ -709,7 +732,7 @@ export async function respondToClient(contact: WaContact, pending: WaMessage[]):
       console.warn(`[whatsapp] promessa de retorno sem aviso ao contato ${s.contact.id}: pedindo à Margot que corrija`);
       const retry = await run([...messages, { role: "assistant", content: result.text }, { role: "user", content: LEMBRETE_AVISO }]);
       if (s.engano) {
-        await sendText(s.contact, ENGANO_TEXTO, { author: "margot", kind: "engano" });
+        await sendText(s.contact, enganoTexto(s.procura), { author: "margot", kind: "engano" });
         return;
       }
       const corrigido = retry.exhausted ? "" : toWhatsApp(retry.text);
@@ -723,7 +746,7 @@ export async function respondToClient(contact: WaContact, pending: WaMessage[]):
       console.warn(`[whatsapp] data dada como livre sem conferir ao contato ${s.contact.id}: pedindo à Margot que confira`);
       const retry = await run([...messages, { role: "assistant", content: text }, { role: "user", content: LEMBRETE_DATA }]);
       if (s.engano) {
-        await sendText(s.contact, ENGANO_TEXTO, { author: "margot", kind: "engano" });
+        await sendText(s.contact, enganoTexto(s.procura), { author: "margot", kind: "engano" });
         return;
       }
       const corrigido = retry.exhausted ? "" : toWhatsApp(retry.text);
