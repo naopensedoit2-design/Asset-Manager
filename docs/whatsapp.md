@@ -45,6 +45,7 @@ Nada disso exige VPS nem computador ligado: roda no próprio site, na Vercel.
 - **Dinheiro e mensagens para clientes nunca acontecem sem o seu OK**: a Margot prepara e manda um botão de confirmação. Um "sim" escrito também vale, mas só para a última confirmação que ela mandou (até 30 minutos).
 - Depois de cada resposta, aparece o botão **🔊 Ouvir em áudio**. Se preferir, diga "sempre em áudio" ou "só texto".
 - Todo dia às 7h, se houver algo para ver (evento perto, pagamento vencendo, conversa esperando), chega um resumo.
+- **Placas do carro:** 6 dias antes de cada evento com pedido reservado ou confirmado, o resumo das 7h traz "🪧 Placas do carro para fabricar" com o nome do casal e a data (uma vez por pedido; pedido fechado em cima da hora é lembrado no resumo seguinte, até 2 dias antes). Chega também pelo modelo, com a janela de 24 h fechada.
 
 **No painel (Conversas)**
 - Todas as conversas da Margot, com fotos, áudios e documentos.
@@ -206,7 +207,7 @@ O WhatsApp só deixa a empresa mandar mensagem livre até 24h depois da sua últ
   - `actions.ts`: ações que esperam o "sim" do Leonardo.
   - `notify.ts`: avisos para o Leonardo, com modelo e fila fora da janela.
   - `voice.ts`: transcrição e voz.
-  - `summary.ts`: resumo diário (chamado por `/api/cron/diario`). Vai **todo dia**, com a linha "Conversas (24 h)" (`resumo.ts`); sem nada pendente diz "Nada pendente hoje". Aviso de sistema do WhatsApp, reação e afins (`SILENT_TYPES`) não contam como conversa esperando. A secretária lê a última execução (`describeRoutine` em `src/lib/admin/routine.ts`) pela ferramenta `resumo` e o Claude por `?rotina=1` na rota de leitura.
+  - `summary.ts`: resumo diário (chamado por `/api/cron/diario`). Vai **todo dia**, com a linha "Conversas (24 h)" (`resumo.ts`); sem nada pendente diz "Nada pendente hoje". Aviso de sistema do WhatsApp, reação e afins (`SILENT_TYPES`) não contam como conversa esperando. Placas do carro (`placas.ts`, com testes): pedido reservado ou confirmado com evento entre 6 e 2 dias à frente entra no resumo uma vez; a marca `Setting` `placas:<id do pedido>` é gravada quando o resumo sai (completo, pelo modelo ou na fila), e se o envio falha o resumo seguinte tenta de novo. A secretária lê a última execução (`describeRoutine` em `src/lib/admin/routine.ts`) pela ferramenta `resumo` e o Claude por `?rotina=1` na rota de leitura.
   - `promessa.ts`: se a secretária escreve "é só tocar em Confirmar" sem ter chamado a ferramenta que manda o botão, ela recebe um lembrete e tenta de novo uma vez; se ainda não sair botão, o Leonardo é avisado.
   - `admin.ts`: tela Conversas.
   - `view.ts`: como cada tipo de mensagem aparece no painel (texto, foto, vídeo, áudio, figurinha, documento, localização, contato, reação, avisos). Puro, com testes em `view.test.ts`. Mensagem sem arquivo ou de tipo desconhecido vira um aviso em português, nunca um balão vazio.
