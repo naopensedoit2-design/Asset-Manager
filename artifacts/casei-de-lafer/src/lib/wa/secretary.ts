@@ -4,7 +4,7 @@
 
 import { prisma } from "@/lib/prisma";
 import * as gestor from "@/lib/gestor/service";
-import { describeExpensePayment, PAYMENT_METHODS, type PaymentPart } from "@/lib/gestor/expense-split";
+import { abatimentosDasNotas, describeExpensePayment, notasSemAbatimentos, PAYMENT_METHODS, type PaymentPart } from "@/lib/gestor/expense-split";
 import { getExpense, getFinance, listExpenses } from "@/lib/gestor/finance-service";
 import { cleanChanges, describeExpenseFix, describeExpenseRemoval, snapshotOf, type ExpenseChanges } from "@/lib/gestor/expense-fix";
 import { EXPENSE_CATEGORIES, isExpenseCategory } from "@/lib/gestor/finance";
@@ -307,7 +307,7 @@ const TOOLS: ToolDef[] = [
   {
     name: "contas_a_pagar",
     description:
-      "Lista as contas em aberto (despesas a pagar), uma por uma, cada uma com seu código. Use para 'o que falta pagar' e antes de abater ou quitar uma conta. Pode filtrar por parte do nome ou do fornecedor.",
+      "Lista as contas em aberto (despesas a pagar), uma por uma, cada uma com seu código e os abatimentos já feitos (data e valor de cada um). Use para 'o que falta pagar' e antes de abater ou quitar uma conta. Pode filtrar por parte do nome ou do fornecedor.",
     input_schema: { type: "object", properties: { busca: { type: "string" } } },
   },
   {
@@ -340,12 +340,12 @@ const TOOLS: ToolDef[] = [
   {
     name: "despesas_lancadas",
     description:
-      "Lista as despesas já lançadas (pagas e a pagar) de um mês, cada uma com seu código. Use antes de corrigir_despesa ou excluir_despesa, ou quando ele perguntar o que foi lançado. Pode filtrar por parte do nome ou do fornecedor.",
+      "Lista as despesas já lançadas (pagas e a pagar) de um mês ou de um ano, cada uma com seu código e a data em que foi paga. Use antes de corrigir_despesa ou excluir_despesa, ou quando ele perguntar o que foi lançado ou pedir todos os pagamentos de uma conta ou fornecedor (ex.: 'os pagamentos da retífica': busca 'retifica', sem período, pega todos os meses). Pode filtrar por parte do nome ou do fornecedor.",
     input_schema: {
       type: "object",
       properties: {
         busca: { type: "string" },
-        periodo: { type: "string", description: "AAAA-MM (padrão: mês atual)" },
+        periodo: { type: "string", description: "AAAA-MM ou AAAA (padrão: mês atual; com busca e sem período, todos os meses)" },
       },
     },
   },
@@ -1149,15 +1149,20 @@ async function runTool(name: string, input: any, s: State): Promise<unknown> {
           data_do_gasto: formatDateBR(e.date),
           vence: e.dueDate ? formatDateBR(e.dueDate) : null,
           vencida: Boolean(e.dueDate && e.dueDate < today),
-          observacoes: truncate(e.notes, 200),
+          abatimentos_feitos: abatimentosDasNotas(e.notes).map((a) => ({ data: a.data, valor: formatBRL(a.valorCents) })),
+          observacoes: truncate(notasSemAbatimentos(e.notes), 200),
         })),
+        aviso:
+          "Pagamentos de um fornecedor que já viraram despesa paga (entrada, parcelas antigas) não estão aqui: para a lista completa, use despesas_lancadas com busca e período do ano (AAAA).",
       };
     }
 
     if (name === "despesas_lancadas") {
-      const periodo = /^\d{4}-\d{2}$/.test(String(input?.periodo ?? "")) ? String(input.periodo) : today.slice(0, 7);
-      const all = await listExpenses({ period: periodo });
-      const q = fold(String(input?.busca ?? ""));
+      const q = fold(String(input?.busca ?? "").trim());
+      const pedido = String(input?.periodo ?? "").trim();
+      // Com busca e sem período, procura em todos os meses ("os pagamentos da retífica").
+      const periodo = /^\d{4}(-\d{2})?$/.test(pedido) ? pedido : q ? "todos" : today.slice(0, 7);
+      const all = await listExpenses(periodo === "todos" ? {} : { period: periodo });
       const rows = q ? all.filter((e) => fold(`${e.description} ${e.supplier}`).includes(q)) : all;
       return {
         periodo,
@@ -1170,7 +1175,9 @@ async function runTool(name: string, input: any, s: State): Promise<unknown> {
           categoria: e.categoryLabel,
           data_do_gasto: formatDateBR(e.date),
           situacao: e.status === "pago" ? "paga" : "a pagar",
+          pago_em: e.status === "pago" && e.paidAt ? formatDateBR(e.paidAt) : undefined,
         })),
+        total: formatBRL(rows.reduce((sum, e) => sum + e.amountCents, 0)),
         aviso: rows.length > 30 ? "Há mais despesas: filtre por nome." : undefined,
       };
     }

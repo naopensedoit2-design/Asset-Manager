@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appendNote, describeExpensePayment, describePaymentParts, planExpensePayment, type OpenExpense } from "./expense-split.ts";
+import { abatimentosDasNotas, appendNote, notasSemAbatimentos, describeExpensePayment, describePaymentParts, planExpensePayment, type OpenExpense } from "./expense-split.ts";
 import { formatBRL } from "./rules.ts";
 
 // A conta que motivou o recurso: saldo da retífica, R$ 6.582,00, e um pedido de abater R$ 1.500,00.
@@ -115,4 +115,29 @@ test("abatimento com formas: fica anotado na conta em aberto, na parte paga e no
 test("abatimento sem formas continua igual", () => {
   const text = describeExpensePayment(retifica, 150_000, "2026-10-29");
   assert.ok(!text.includes("Forma:"));
+});
+
+test("abatimentos: lê data e valor de cada abatimento das observações, mesmo com forma de pagamento", () => {
+  let notes = retifica.notes;
+  const first = planExpensePayment({ ...retifica, notes }, 150_000, "2026-10-29");
+  assert.equal(first.kind, "parcial");
+  notes = first.openNotes;
+  const second = planExpensePayment({ ...retifica, amountCents: 508_200, notes }, 208_200, "2026-12-03", undefined, [
+    { forma: "dinheiro", valorCents: 170_000 },
+    { forma: "pix", valorCents: 38_200 },
+  ]);
+  assert.equal(second.kind, "parcial");
+  notes = second.openNotes;
+  assert.deepEqual(abatimentosDasNotas(notes), [
+    { data: "29/10/2026", valorCents: 150_000 },
+    { data: "03/12/2026", valorCents: 208_200 },
+  ]);
+  // O que sobra das observações é só o texto livre: o histórico vai em lista.
+  assert.equal(notasSemAbatimentos(notes), retifica.notes);
+});
+
+test("abatimentos: observação sem abatimento devolve lista vazia", () => {
+  assert.deepEqual(abatimentosDasNotas(retifica.notes), []);
+  assert.deepEqual(abatimentosDasNotas(""), []);
+  assert.deepEqual(abatimentosDasNotas(null), []);
 });

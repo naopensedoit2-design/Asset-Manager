@@ -126,3 +126,32 @@ export function describeExpensePayment(e: OpenExpense, paidCents: number, payDat
     `Pago em ${when}. O custo total não muda.`,
   ].join("\n");
 }
+
+export interface Abatimento {
+  /** dd/mm/aaaa, como foi gravado nas observações. */
+  data: string;
+  valorCents: number;
+}
+
+/**
+ * Lê das observações de uma conta em aberto cada abatimento já feito ("Abatidos R$ 1.500,00 em
+ * 29/10/2026"), na ordem em que foram gravados. A Margot recebe só um trecho das observações, e o
+ * corte chegou a esconder o mês de um pagamento; com esta lista, data e valor chegam inteiros.
+ */
+export function abatimentosDasNotas(notes: string | null | undefined): Abatimento[] {
+  const out: Abatimento[] = [];
+  const re = /Abatidos R\$\s?([\d.]+,\d{2}) em (\d{2}\/\d{2}\/\d{4})/gu;
+  for (const m of (notes ?? "").matchAll(re)) {
+    const valorCents = Number(m[1].replace(/\./g, "").replace(",", ""));
+    if (Number.isInteger(valorCents) && valorCents > 0) out.push({ data: m[2], valorCents });
+  }
+  return out;
+}
+
+/** Tira das observações os registros de abatimento (que já vão em lista à parte). */
+export function notasSemAbatimentos(notes: string | null | undefined): string {
+  return (notes ?? "")
+    .replace(/Abatidos R\$\s?[\d.]+,\d{2} em \d{2}\/\d{2}\/\d{4} \(o saldo era R\$\s?[\d.]+,\d{2}\)\.(?: Forma: (?:[^.]|\.(?=\d))*\.)?/gu, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
